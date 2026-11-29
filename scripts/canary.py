@@ -1705,10 +1705,25 @@ def check_mutations(admin: str) -> None:
             px = get_live_price("MSFT") or 400.0
             t1 = round(float(px) * 0.90, 2)   # 10% below → 'below'
             t2 = round(float(px) * 0.85, 2)
+
+            def _msft_targets():
+                return [a["target"] for a in _load_alerts().get(admin, []) if a["ticker"] == "MSFT"]
+
+            # The admin may already carry a real MSFT alert (manual, or an
+            # auto pick alert) — add_alert's manual branch only rejects an
+            # EXACT-target duplicate, so it legitimately coexists with a new
+            # alert at a different target. Asserting the account has exactly
+            # one MSFT alert after adding one assumes a clean slate that does
+            # not hold; grade only the DELTA this add produced, same rule as
+            # the paper-trade checks (don't assume the account starts empty).
+            before = _msft_targets()
             add_alert(admin, "MSFT", t1)
-            got1 = [a for a in _load_alerts().get(admin, []) if a["ticker"] == "MSFT"]
-            _check("alert.add", len(got1) == 1 and abs(got1[0]["target"] - t1) < 0.01,
-                   f"{[a['target'] for a in got1]}")
+            after = _msft_targets()
+            new_at_t1 = [t for t in after if abs(t - t1) < 0.01 and before.count(t) < after.count(t)]
+            _check("alert.add", len(new_at_t1) == 1,
+                   f"{new_at_t1}",
+                   fail_detail=(f"add_alert(MSFT, {t1}) should add exactly one new alert at "
+                                 f"that target — before={before} after={after}"))
             add_alert(admin, "MSFT", t2, replace=True)   # atomic replace
             got2 = [a for a in _load_alerts().get(admin, []) if a["ticker"] == "MSFT"]
             _check("alert.replace_atomic", len(got2) == 1 and abs(got2[0]["target"] - t2) < 0.01,
