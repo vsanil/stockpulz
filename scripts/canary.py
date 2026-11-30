@@ -1705,9 +1705,19 @@ def check_mutations(admin: str) -> None:
             px = get_live_price("MSFT") or 400.0
             t1 = round(float(px) * 0.90, 2)   # 10% below → 'below'
             t2 = round(float(px) * 0.85, 2)
+            # The admin's REAL account may already carry an alert for MSFT (an
+            # auto stop/entry/invalidation level from an actual pick or
+            # position). A manual add() only collapses an EXACT-price
+            # duplicate — it does not assume a clean slate for the ticker, so
+            # asserting "exactly one alert for MSFT" false-alarms whenever the
+            # admin already has one. Assert the DELTA instead: our target
+            # landed, and the count grew by exactly one — same rule as the
+            # paper-cash/pre-existing-position checks above.
+            pre = [a for a in _load_alerts().get(admin, []) if a["ticker"] == "MSFT"]
             add_alert(admin, "MSFT", t1)
             got1 = [a for a in _load_alerts().get(admin, []) if a["ticker"] == "MSFT"]
-            _check("alert.add", len(got1) == 1 and abs(got1[0]["target"] - t1) < 0.01,
+            added = [a for a in got1 if abs(a["target"] - t1) < 0.01]
+            _check("alert.add", len(added) == 1 and len(got1) == len(pre) + 1,
                    f"{[a['target'] for a in got1]}")
             add_alert(admin, "MSFT", t2, replace=True)   # atomic replace
             got2 = [a for a in _load_alerts().get(admin, []) if a["ticker"] == "MSFT"]
