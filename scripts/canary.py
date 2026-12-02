@@ -1705,10 +1705,19 @@ def check_mutations(admin: str) -> None:
             px = get_live_price("MSFT") or 400.0
             t1 = round(float(px) * 0.90, 2)   # 10% below → 'below'
             t2 = round(float(px) * 0.85, 2)
+            # Delta-based: the admin may already hold a real MSFT alert (e.g. an
+            # auto LT invalidation level ~15% below entry) — add_alert correctly
+            # APPENDS a second alert at a different target rather than replacing
+            # it (multiple levels per ticker are by design). Asserting exactly 1
+            # alert false-alarms on that pre-existing state. Assert the delta of
+            # THIS action instead, same pattern as paper.crypto_fractional.
+            before1 = [a for a in _load_alerts().get(admin, []) if a["ticker"] == "MSFT"]
             add_alert(admin, "MSFT", t1)
             got1 = [a for a in _load_alerts().get(admin, []) if a["ticker"] == "MSFT"]
-            _check("alert.add", len(got1) == 1 and abs(got1[0]["target"] - t1) < 0.01,
-                   f"{[a['target'] for a in got1]}")
+            _check("alert.add",
+                   len(got1) == len(before1) + 1
+                   and any(abs(a["target"] - t1) < 0.01 for a in got1),
+                   f"{[a['target'] for a in got1]} (added {t1} to {len(before1)} pre-existing)")
             add_alert(admin, "MSFT", t2, replace=True)   # atomic replace
             got2 = [a for a in _load_alerts().get(admin, []) if a["ticker"] == "MSFT"]
             _check("alert.replace_atomic", len(got2) == 1 and abs(got2[0]["target"] - t2) < 0.01,
