@@ -1,6 +1,6 @@
 # Engine findings — the standing agenda
 
-*Regenerated 2026-12-02 17:20 UTC by `scripts/analyze_engine.py`. Read this at the START of a session and work the open findings.*
+*Regenerated 2026-12-03 21:25 UTC by `scripts/analyze_engine.py`. Read this at the START of a session and work the open findings.*
 
 ## Open: 0 finding(s) needing a decision
 
@@ -28,9 +28,9 @@ _Nothing open. Every addressable finding has been resolved._
 
 ## Findings
 
-### [DECIDED] [TECHNICAL BUG] NVDA filled 8.98% outside the published entry window  *(n=238)*
+### [DECIDED] [TECHNICAL BUG] NVDA filled 8.98% outside the published entry window  *(n=242)*
 
-`entry_window/NVDA/2026-08-27` · **acknowledged**, open 96d
+`entry_window/NVDA/2026-08-27` · **acknowledged**, open 97d
 
 NVDA was bought 8.98% above the price the morning message told people not to go past, so anyone who followed that instruction would have skipped a pick the bot itself took.
 
@@ -38,15 +38,15 @@ NVDA was bought 8.98% above the price the morning message told people not to go 
 
 <details><summary>Technical detail</summary>
 
-**Evidence:** The morning message promises "enter within X% — skip if above". NVDA filled 8.98% above, so a user who OBEYED the instruction would have skipped a pick the bot bought. 10 of 238 observations breach (4.2%).
+**Evidence:** The morning message promises "enter within X% — skip if above". NVDA filled 8.98% above, so a user who OBEYED the instruction would have skipped a pick the bot bought. 10 of 242 observations breach (4.1%).
 
 **You ruled: acknowledged.** No action is outstanding. For the record, the suggested fix was: HISTORICAL — acknowledge it; it cannot be un-made. This fill predates 2026-09-15, when the bot began both OBEYING the window (synthetic_user._entry_breach skips an out-of-window pick, and records the skip so the metric cannot go quiet) and buying punctually at 08:00 ET. Before that it bought 4-6 h late, so this fill measured its own execution lag as much as the engine's levels. Do NOT widen formatters.entry_window_pct 'to match measured reality' — proposed, investigated and rejected 2026-09-13: it would legitimise the bad fill and weaken a published promise.
 
 </details>
 
-### [DECIDED] [TECHNICAL BUG] AMZN filled 4.0% outside the published entry window  *(n=238)*
+### [DECIDED] [TECHNICAL BUG] AMZN filled 4.0% outside the published entry window  *(n=242)*
 
-`entry_window/AMZN/2026-08-28` · **acknowledged**, open 95d
+`entry_window/AMZN/2026-08-28` · **acknowledged**, open 96d
 
 AMZN was bought 4.0% above the price the morning message told people not to go past, so anyone who followed that instruction would have skipped a pick the bot itself took.
 
@@ -54,15 +54,15 @@ AMZN was bought 4.0% above the price the morning message told people not to go p
 
 <details><summary>Technical detail</summary>
 
-**Evidence:** The morning message promises "enter within X% — skip if above". AMZN filled 4.0% above, so a user who OBEYED the instruction would have skipped a pick the bot bought. 10 of 238 observations breach (4.2%).
+**Evidence:** The morning message promises "enter within X% — skip if above". AMZN filled 4.0% above, so a user who OBEYED the instruction would have skipped a pick the bot bought. 10 of 242 observations breach (4.1%).
 
 **You ruled: acknowledged.** No action is outstanding. For the record, the suggested fix was: HISTORICAL — acknowledge it; it cannot be un-made. This fill predates 2026-09-15, when the bot began both OBEYING the window (synthetic_user._entry_breach skips an out-of-window pick, and records the skip so the metric cannot go quiet) and buying punctually at 08:00 ET. Before that it bought 4-6 h late, so this fill measured its own execution lag as much as the engine's levels. Do NOT widen formatters.entry_window_pct 'to match measured reality' — proposed, investigated and rejected 2026-09-13: it would legitimise the bad fill and weaken a published promise.
 
 </details>
 
-### [DECIDED] [TECHNICAL BUG] NOW filled 2.68% outside the published entry window  *(n=238)*
+### [DECIDED] [TECHNICAL BUG] NOW filled 2.68% outside the published entry window  *(n=242)*
 
-`entry_window/NOW/2026-08-31` · **acknowledged**, open 92d
+`entry_window/NOW/2026-08-31` · **acknowledged**, open 93d
 
 NOW was bought 2.68% above the price the morning message told people not to go past, so anyone who followed that instruction would have skipped a pick the bot itself took.
 
@@ -70,15 +70,15 @@ NOW was bought 2.68% above the price the morning message told people not to go p
 
 <details><summary>Technical detail</summary>
 
-**Evidence:** The morning message promises "enter within X% — skip if above". NOW filled 2.68% above, so a user who OBEYED the instruction would have skipped a pick the bot bought. 10 of 238 observations breach (4.2%).
+**Evidence:** The morning message promises "enter within X% — skip if above". NOW filled 2.68% above, so a user who OBEYED the instruction would have skipped a pick the bot bought. 10 of 242 observations breach (4.1%).
 
 **You ruled: acknowledged.** No action is outstanding. For the record, the suggested fix was: HISTORICAL — acknowledge it; it cannot be un-made. This fill predates 2026-09-15, when the bot began both OBEYING the window (synthetic_user._entry_breach skips an out-of-window pick, and records the skip so the metric cannot go quiet) and buying punctually at 08:00 ET. Before that it bought 4-6 h late, so this fill measured its own execution lag as much as the engine's levels. Do NOT widen formatters.entry_window_pct 'to match measured reality' — proposed, investigated and rejected 2026-09-13: it would legitimise the bad fill and weaken a published promise.
 
 </details>
 
-### [DECIDED] [TECHNICAL BUG] MMED filled 5.74% outside the published entry window  *(n=238)*
+### [DECIDED] [TECHNICAL BUG] MMED filled 5.74% outside the published entry window  *(n=242)*
 
-`entry_window/MMED/2026-09-02` · **acknowledged**, open 91d
+`entry_window/MMED/2026-09-02` · **acknowledged**, open 92d
 
 MMED was bought 5.74% above the price the morning message told people not to go past, so anyone who followed that instruction would have skipped a pick the bot itself took.
 
@@ -86,15 +86,15 @@ MMED was bought 5.74% above the price the morning message told people not to go 
 
 <details><summary>Technical detail</summary>
 
-**Evidence:** The morning message promises "enter within X% — skip if above". MMED filled 5.74% above, so a user who OBEYED the instruction would have skipped a pick the bot bought. 10 of 238 observations breach (4.2%).
+**Evidence:** The morning message promises "enter within X% — skip if above". MMED filled 5.74% above, so a user who OBEYED the instruction would have skipped a pick the bot bought. 10 of 242 observations breach (4.1%).
 
 **You ruled: acknowledged.** No action is outstanding. For the record, the suggested fix was: HISTORICAL — acknowledge it; it cannot be un-made. This fill predates 2026-09-15, when the bot began both OBEYING the window (synthetic_user._entry_breach skips an out-of-window pick, and records the skip so the metric cannot go quiet) and buying punctually at 08:00 ET. Before that it bought 4-6 h late, so this fill measured its own execution lag as much as the engine's levels. Do NOT widen formatters.entry_window_pct 'to match measured reality' — proposed, investigated and rejected 2026-09-13: it would legitimise the bad fill and weaken a published promise.
 
 </details>
 
-### [DECIDED] [TECHNICAL BUG] DOT filled 11.22% outside the published entry window  *(n=238)*
+### [DECIDED] [TECHNICAL BUG] DOT filled 11.22% outside the published entry window  *(n=242)*
 
-`entry_window/DOT/2026-09-08` · **acknowledged**, open 85d
+`entry_window/DOT/2026-09-08` · **acknowledged**, open 86d
 
 DOT was bought 11.22% above the price the morning message told people not to go past, so anyone who followed that instruction would have skipped a pick the bot itself took.
 
@@ -102,7 +102,7 @@ DOT was bought 11.22% above the price the morning message told people not to go 
 
 <details><summary>Technical detail</summary>
 
-**Evidence:** The morning message promises "enter within X% — skip if above". DOT filled 11.22% above, so a user who OBEYED the instruction would have skipped a pick the bot bought. 10 of 238 observations breach (4.2%).
+**Evidence:** The morning message promises "enter within X% — skip if above". DOT filled 11.22% above, so a user who OBEYED the instruction would have skipped a pick the bot bought. 10 of 242 observations breach (4.1%).
 
 **You ruled: acknowledged.** No action is outstanding. For the record, the suggested fix was: HISTORICAL — acknowledge it; it cannot be un-made. This fill predates 2026-09-15, when the bot began both OBEYING the window (synthetic_user._entry_breach skips an out-of-window pick, and records the skip so the metric cannot go quiet) and buying punctually at 08:00 ET. Before that it bought 4-6 h late, so this fill measured its own execution lag as much as the engine's levels. Do NOT widen formatters.entry_window_pct 'to match measured reality' — proposed, investigated and rejected 2026-09-13: it would legitimise the bad fill and weaken a published promise.
 
@@ -110,7 +110,7 @@ DOT was bought 11.22% above the price the morning message told people not to go 
 
 ### [DECIDED] [TECHNICAL BUG] levels.target_below_entry on AMBA (historical)
 
-`integrity/638eb7bc69ed` · **acknowledged**, open 101d
+`integrity/638eb7bc69ed` · **acknowledged**, open 102d
 
 > Closed trades from 2026-08-03 — cannot be fixed retroactively. The GENERATOR gap is now closed: ai_analyzer._validate_and_clean_picks drops any pick whose target <= entry or stop >= entry before delivery (guard: TestUnwinnablePicksAreRejected, verified failing pre-fix). This shape can no longer ship.
 
@@ -128,7 +128,7 @@ A AMBA position has levels that cannot work: the trade is already closed, so thi
 
 ### [DECIDED] [TECHNICAL BUG] levels.target_below_entry on AMBA (historical)
 
-`integrity/425fd0b45bd0` · **acknowledged**, open 101d
+`integrity/425fd0b45bd0` · **acknowledged**, open 102d
 
 > Closed trades from 2026-08-03 — cannot be fixed retroactively. The GENERATOR gap is now closed: ai_analyzer._validate_and_clean_picks drops any pick whose target <= entry or stop >= entry before delivery (guard: TestUnwinnablePicksAreRejected, verified failing pre-fix). This shape can no longer ship.
 
@@ -148,38 +148,38 @@ A AMBA position has levels that cannot work: the trade is already closed, so thi
 
 ## Metrics (ongoing — never 'complete')
 
-### [MEASURE] [METRIC] Stop distance distribution  *(n=274)*
+### [MEASURE] [METRIC] Stop distance distribution  *(n=278)*
 
-**Evidence:** median 5.5% across 274 positions; 213 could be checked against the stock's own daily range, 11 sat inside it, measured from the fill. Of 17 open positions whose PUBLISHED stop could be judged, 0 were published that tight.
+**Evidence:** median 5.5% across 278 positions; 217 could be checked against the stock's own daily range, 11 sat inside it, measured from the fill. Of 19 open positions whose PUBLISHED stop could be judged, 0 were published that tight.
 
 **Fix:** Context for the geometry metric — no action on its own.
 
-### [MEASURE] [METRIC] Exit-reason mix  *(n=175)*
+### [MEASURE] [METRIC] Exit-reason mix  *(n=177)*
 
-**Evidence:** {'manual': 5, 'stop': 99, 'target': 35, 'expired': 36} — stops hit 2.8x as often as targets.  By levels source — invalidation: 7 · pick: 185 · stop: 25 · unrecorded: 88. Only `pick` speaks to the ENGINE's levels.
+**Evidence:** {'manual': 5, 'stop': 99, 'target': 37, 'expired': 36} — stops hit 2.7x as often as targets.  By levels source — invalidation: 7 · pick: 188 · stop: 25 · unrecorded: 88. Only `pick` speaks to the ENGINE's levels.
 
 **Fix:** Judge the published levels on the `pick` slice ALONE. A high stop:target ratio there means stops are too tight; the same ratio in the fallback slice means the pick's levels did not bracket the fill — levels drifting from the live price by delivery time, which is a different fix.
 
-### [MEASURE] [METRIC] Stop/target geometry on filled positions  *(n=175)*
+### [MEASURE] [METRIC] Stop/target geometry on filled positions  *(n=177)*
 
-**Evidence:** median stop 5.3% below entry, median target 11.2% above, reward:risk 2.11:1 across 175 filled positions. The walk-forward backtest measured real ledger picks at 10.3%/5.5% = 1.9:1 — compare against that, never config defaults.
+**Evidence:** median stop 5.4% below entry, median target 11.0% above, reward:risk 2.05:1 across 177 filled positions. The walk-forward backtest measured real ledger picks at 10.3%/5.5% = 1.9:1 — compare against that, never config defaults.
 
 **Fix:** No action while R:R stays near 1.9:1. If it drifts materially below, the stops are tightening relative to targets and will manufacture stop-outs — route any change through scripts/backtest_compare.py first.
 
-### [MEASURE] [METRIC] Synthetic trader's book vs its SPY twin (identical cash flows)  *(n=52)*
+### [MEASURE] [METRIC] Synthetic trader's book vs its SPY twin (identical cash flows)  *(n=53)*
 
 The bot's simulated $10k book, traded the way a sized, rule-obeying user would, compared with putting the same dollars into SPY on the same days.
 
 <details><summary>Technical detail</summary>
 
-**Evidence:** bot $9,007.74 (-9.92%) vs SPY twin $9,772.86 (-2.27%) on identical cash flows since 2026-09-20 · 52 trading day(s) · alpha -7.65 pts · max drawdown bot 16.95% / twin 6.31% · 28 buys, 20 sells
+**Evidence:** bot $8,988.82 (-10.11%) vs SPY twin $9,762.28 (-2.38%) on identical cash flows since 2026-09-20 · 53 trading day(s) · alpha -7.73 pts · max drawdown bot 16.95% / twin 6.31% · 28 buys, 21 sells
 
 **Fix:** Nothing to change from this alone. A strategy earns a change through the tournament (Phase 2), then propose → approve on /admin — never from one book's curve.
 
 </details>
 
-### [MEASURE] [METRIC] Pick ledger has cleared the honesty gate  *(n=826)*
+### [MEASURE] [METRIC] Pick ledger has cleared the honesty gate  *(n=841)*
 
-**Evidence:** 826 matured picks (gate 30).
+**Evidence:** 841 matured picks (gate 30).
 
 **Fix:** Run scripts/evaluate_picks.py and read the picked-vs-control edge — the first evidence that can speak to SELECTION quality.
