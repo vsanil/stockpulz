@@ -1705,10 +1705,21 @@ def check_mutations(admin: str) -> None:
             px = get_live_price("MSFT") or 400.0
             t1 = round(float(px) * 0.90, 2)   # 10% below → 'below'
             t2 = round(float(px) * 0.85, 2)
+            # The admin may already carry a REAL alert on MSFT — e.g. the
+            # auto "invalidation" alert every long-term pick gets at 15%
+            # below entry (agent.LT_INVALIDATION_PCT), which an admin not
+            # holding the ticker receives automatically. A manual add_alert
+            # (no replace=True) APPENDS rather than replacing, so a clean
+            # slate is not a safe assumption here — same reasoning as
+            # paper.crypto_fractional tolerating a pre-existing position.
+            # Assert the DELTA this action makes, not an absolute count.
+            pre = [a for a in _load_alerts().get(admin, []) if a["ticker"] == "MSFT"]
             add_alert(admin, "MSFT", t1)
             got1 = [a for a in _load_alerts().get(admin, []) if a["ticker"] == "MSFT"]
-            _check("alert.add", len(got1) == 1 and abs(got1[0]["target"] - t1) < 0.01,
-                   f"{[a['target'] for a in got1]}")
+            _check("alert.add",
+                   len(got1) == len(pre) + 1
+                   and any(abs(a["target"] - t1) < 0.01 for a in got1),
+                   f"{[a['target'] for a in got1]} (added {t1}, pre-existing {[a['target'] for a in pre]})")
             add_alert(admin, "MSFT", t2, replace=True)   # atomic replace
             got2 = [a for a in _load_alerts().get(admin, []) if a["ticker"] == "MSFT"]
             _check("alert.replace_atomic", len(got2) == 1 and abs(got2[0]["target"] - t2) < 0.01,
