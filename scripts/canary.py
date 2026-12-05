@@ -1706,9 +1706,16 @@ def check_mutations(admin: str) -> None:
             t1 = round(float(px) * 0.90, 2)   # 10% below → 'below'
             t2 = round(float(px) * 0.85, 2)
             add_alert(admin, "MSFT", t1)
-            got1 = [a for a in _load_alerts().get(admin, []) if a["ticker"] == "MSFT"]
-            _check("alert.add", len(got1) == 1 and abs(got1[0]["target"] - t1) < 0.01,
-                   f"{[a['target'] for a in got1]}")
+            all1 = [a for a in _load_alerts().get(admin, []) if a["ticker"] == "MSFT"]
+            # Match on the TARGET just added, not merely the ticker — the admin
+            # account is a real production account and can legitimately already
+            # hold an unrelated MSFT alert (e.g. an auto-set pick alert at a
+            # different level). Asserting "exactly one MSFT alert exists" treats
+            # that pre-existing alert as a failure; asserting "the alert we just
+            # added exists" doesn't, and still proves add_alert worked.
+            got1 = [a for a in all1 if abs(a["target"] - t1) < 0.01]
+            _check("alert.add", len(got1) == 1,
+                   f"{[a['target'] for a in all1]}")
             add_alert(admin, "MSFT", t2, replace=True)   # atomic replace
             got2 = [a for a in _load_alerts().get(admin, []) if a["ticker"] == "MSFT"]
             _check("alert.replace_atomic", len(got2) == 1 and abs(got2[0]["target"] - t2) < 0.01,
