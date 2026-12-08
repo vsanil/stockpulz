@@ -1707,8 +1707,16 @@ def check_mutations(admin: str) -> None:
             t2 = round(float(px) * 0.85, 2)
             add_alert(admin, "MSFT", t1)
             got1 = [a for a in _load_alerts().get(admin, []) if a["ticker"] == "MSFT"]
-            _check("alert.add", len(got1) == 1 and abs(got1[0]["target"] - t1) < 0.01,
-                   f"{[a['target'] for a in got1]}")
+            # Delta-based, not a clean-slate assumption: the admin account can
+            # carry a real pre-existing MSFT alert (manual, or auto-set on a
+            # past pick) that this probe did not create and must not disturb.
+            # Assert the one THIS run added landed, not that it's the only one —
+            # same rule as the paper-trading checks tolerating synthetic-bot state.
+            added1 = [a for a in got1 if abs(a["target"] - t1) < 0.01]
+            _check("alert.add", len(added1) == 1,
+                   f"{[a['target'] for a in got1]}",
+                   fail_detail=f"after add(${t1}): {[a['target'] for a in got1]} "
+                               f"— expected an entry at {t1}")
             add_alert(admin, "MSFT", t2, replace=True)   # atomic replace
             got2 = [a for a in _load_alerts().get(admin, []) if a["ticker"] == "MSFT"]
             _check("alert.replace_atomic", len(got2) == 1 and abs(got2[0]["target"] - t2) < 0.01,
