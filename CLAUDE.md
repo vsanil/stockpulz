@@ -12,7 +12,7 @@
 |---|---|---|---|
 | **deferred** | **Rotate FIVE credentials** — PAT `ghp_vkMR…` (`admin:org`, widest blast radius), PAT `ghp_3MCR…`, cron-job.org key, Render key, and **`CRON_SECRET` LAST** (needs all 17 cron-job.org URLs updated, `#`→`%23`, or a morning delivery is lost to a silent 401). 🔕 **The owner WAIVED the 09-28 date on 2026-09-25: "dont worry about rotation". Do NOT re-raise it on a schedule — surface it only if a credential is exposed or the owner asks.** The standing trade is unchanged and known: a permanent credential in 18 places with nothing forcing a rotation. | OWNER | the owner re-opens it |
 | ongoing | **Anthropic balance can still hit ZERO between spend alerts** — auto-reload is OFF by choice, and the $20/$35 alerts watch SPEND, not balance. Zero balance = `morning` produces no picks. Ran dry twice in two days (09-05, 09-07). | OWNER | top up, or enable auto-reload |
-| open | **The product claim.** Measurement is now COMPLETE: all four engine stages measured, none showing a detectable edge (ST −1.6 n=510, LT −2.2 n=90, pool vs SPY −3.6, selection −4.74 n=46/41 CI [−12.89,+3.41]). Supported: *"daily picks with real entry/stop/target levels, position sizing, and alerts that fire — measured against SPY."* NOT supported: any claim about beating the market. | OWNER | choose the wording |
+| open | **The product claim — now decidable.** Tournament FINAL READ 2026-12-24 (see `### 🏁 FINAL READ`): only the pullback rules beat SPY-hold (+2.35% vs −3.53% over 69 days; picks +10.4 pts vs live, CI [+1.7,+19.2]). The live book as a whole lost −12.69%. Supportable: real levels, sizing, alerts, measured against SPY, and *short-term stock picks use the rule set that beat the index in our 3-month test*. NOT supported: the app as a whole beats the market. | OWNER | choose the wording |
 | **launch day** | **🔵 Enable BOTH keep-warm jobs — two halves of one mechanism.** `{"job":{"enabled":true}}` on **`8474212` StockPulz-wake** (6:55 AM ET daily → dispatches `keepwarm.yml`; a GitHub runner's curl ESTABLISHES warmth — measured 09-19: dispatch → gunicorn listening in 55 s against a 4-h-cold instance) and **`7746621` StockPulz-keepalive** (7am-7pm ET every 15 min → MAINTAINS it; its own client is refused by a sleeping edge in ~2 s, so alone it can never start the instance). Cost with both ~360 h/mo → account ~510 of 750 h. Alternative: $7/mo Starter on this one service. Both DISABLED now. | OWNER | both enabled on the day |
 | open | ⏳ **The Claude API retry path is UNPROVEN IN PRODUCTION.** `b168a31` (2026-10-01) makes a transient 529/429/connection failure retry Sonnet 3× then fall back to Haiku on the SAME task prompt, after one 529 cost both real users a full day of picks on 09-30. 34 tests, 7/7 mutations — but it has never run against a real outage. **Its first live exercise is the next 529: read the LOG BODY, not the green tick.** A line reading `transient, retrying in 20s` followed by a normal delivery is the confirming observation. | WATCH | that line in a passing morning run |
 | open | Supabase read-retry **unconfirmed**. Needs `transient on attempt` in a *passing* `full_sweep` — a clean run proves nothing (5 of 8 prior runs had a disconnect). | WATCH | any future full_sweep log |
@@ -3443,6 +3443,31 @@ deps in a gitignored **`.venv`**, run as `.venv\Scripts\python.exe -m pytest tes
   needs `last_seen`, which only the derived loop writes; a never-derived proposal stays waiting.
   Guard: `TestTheInvariant` (2 new tests verified failing without the fix, one driving the real
   `propose`). **A hand proposal still needs the owner's ruling to leave the card.**
+
+### 🏁 FINAL READ (2026-12-24) — pullback keeps its place; the program ENDS here
+
+Read three days late (due 12-21). `show_standings.yml` run 51623733517 (SupabaseBackend) +
+the 12-19 evaluator report. Equity since 09-21, 69 trading days, ranked by return:
+
+    pullback   $10,235  +2.35%   (its SPY twin −3.95%, alpha +6.30%, max DD 6.7%)
+    spy_hold    $9,647  −3.53%
+    quality     $9,475  −5.25%
+    breakout    $8,777 −12.23%
+    live        $8,731 −12.69%   (synthetic user; max DD 16.9%)
+
+Pick level (30-day horizon, disagreement only): **pullback vs live +10.4 pts [+1.7, +19.2],
+n=160/388** — the only interval excluding zero; breakout −2.4 [−10.3,+6.1], quality −1.8
+[−9.1,+6.0]. Per-arm alpha: pullback +4.06%, breakout +2.18%, quality −5.13%, live +0.13%.
+- **Outcome under the stopping rule: "the leading strategy keeps its place."** Pullback already
+  runs the short-term stock section (promoted 11-12/13). Nothing new to build. No Phase 4.
+- **Pullback is the ONLY thing that beat simply holding the index.** Everything else — including
+  the live book as a whole — trailed it. The product wording follows from that.
+- ⚠️ Limits to restate with any quote: one market regime (a falling one — SPY −3.5%); 69 days is
+  short for `quality`, a long-term arm on a 180-day horizon; and since 11-13 `live` contains
+  pullback's short-term picks, so the later head-to-head overlaps (26.9%).
+- ⚠️ The selection line ("picked −3.20% vs runners-up −11.67%, +8.47%") prints no interval —
+  do not quote it as a finding.
+- The arms cost nothing (no Claude calls) and keep running unless the owner says stop.
 
 ### 🏁 PHASE 3: the pullback arm is PROMOTED — short-term stocks are no longer Claude's (2026-11-12)
 
