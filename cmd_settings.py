@@ -85,7 +85,7 @@ def _send_onboarding_complete(chat_id: str) -> None:
         f"You can change any of these anytime with /settings.\n\n"
         "─────────────────────\n"
         "<b>📅 Your daily schedule:</b>\n"
-        "📬 <b>7:00 AM ET</b> — AI-curated picks with entry, target &amp; stop\n"
+        "📬 <b>7:00 AM ET</b> — Picks with entry, target &amp; stop\n"
         "🕙 <b>10:30 AM ET</b> — Confirmation: enter, wait, or exit signal\n"
         "🔔 <b>Every 30 min</b> — Price alerts if a stop or target is hit\n"
         "📊 <b>4:15 PM ET</b> — End-of-day wrap: how picks moved\n"
@@ -695,7 +695,7 @@ def _cmd_settings(text: str, original: str, chat_id: str) -> "str | None":
         return (
             "👋 <b>Welcome to StockPulz!</b>\n\n"
             "Your access request has been sent. You'll be notified as soon as you're approved — usually within a few hours.\n\n"
-            "<i>StockPulz delivers daily AI-curated stock &amp; crypto picks, price alerts, and weekly performance recaps.</i>\n\n"
+            "<i>StockPulz delivers daily stock &amp; crypto picks, price alerts, and weekly performance recaps.</i>\n\n"
             "📖 <a href=\"https://stockpulz.com\">Learn more at stockpulz.com →</a>"
         )
 
