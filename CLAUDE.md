@@ -10,9 +10,9 @@
 
 | due | what | waiting on | resolves |
 |---|---|---|---|
+| **now** | **🔴 Render is NOT auto-deploying.** `/health` still serves `077e6e3`; two code commits never shipped — `3c7d10e` (12-07) and `2dbbef9` (12-24, ~3 h after push, no skip tag). The 12-07 explanation ("a skip-render commit superseded it") is therefore WRONG. Undeployed: onboarding/About/mini-app wording only (the canary fix runs on Actions; the landing page is GitHub Pages and IS live). | OWNER | Render dashboard → stock-agent: check Auto-Deploy, or Manual Deploy → latest commit; then `/health` shows `2dbbef9` or later |
 | **deferred** | **Rotate FIVE credentials** — PAT `ghp_vkMR…` (`admin:org`, widest blast radius), PAT `ghp_3MCR…`, cron-job.org key, Render key, and **`CRON_SECRET` LAST** (needs all 17 cron-job.org URLs updated, `#`→`%23`, or a morning delivery is lost to a silent 401). 🔕 **The owner WAIVED the 09-28 date on 2026-09-25: "dont worry about rotation". Do NOT re-raise it on a schedule — surface it only if a credential is exposed or the owner asks.** The standing trade is unchanged and known: a permanent credential in 18 places with nothing forcing a rotation. | OWNER | the owner re-opens it |
 | ongoing | **Anthropic balance can still hit ZERO between spend alerts** — auto-reload is OFF by choice, and the $20/$35 alerts watch SPEND, not balance. Zero balance = `morning` produces no picks. Ran dry twice in two days (09-05, 09-07). | OWNER | top up, or enable auto-reload |
-| open | **The product claim — now decidable.** Tournament FINAL READ 2026-12-24 (see `### 🏁 FINAL READ`): only the pullback rules beat SPY-hold (+2.35% vs −3.53% over 69 days; picks +10.4 pts vs live, CI [+1.7,+19.2]). The live book as a whole lost −12.69%. Supportable: real levels, sizing, alerts, measured against SPY, and *short-term stock picks use the rule set that beat the index in our 3-month test*. NOT supported: the app as a whole beats the market. | OWNER | choose the wording |
 | **launch day** | **🔵 Enable BOTH keep-warm jobs — two halves of one mechanism.** `{"job":{"enabled":true}}` on **`8474212` StockPulz-wake** (6:55 AM ET daily → dispatches `keepwarm.yml`; a GitHub runner's curl ESTABLISHES warmth — measured 09-19: dispatch → gunicorn listening in 55 s against a 4-h-cold instance) and **`7746621` StockPulz-keepalive** (7am-7pm ET every 15 min → MAINTAINS it; its own client is refused by a sleeping edge in ~2 s, so alone it can never start the instance). Cost with both ~360 h/mo → account ~510 of 750 h. Alternative: $7/mo Starter on this one service. Both DISABLED now. | OWNER | both enabled on the day |
 | open | ⏳ **The Claude API retry path is UNPROVEN IN PRODUCTION.** `b168a31` (2026-10-01) makes a transient 529/429/connection failure retry Sonnet 3× then fall back to Haiku on the SAME task prompt, after one 529 cost both real users a full day of picks on 09-30. 34 tests, 7/7 mutations — but it has never run against a real outage. **Its first live exercise is the next 529: read the LOG BODY, not the green tick.** A line reading `transient, retrying in 20s` followed by a normal delivery is the confirming observation. | WATCH | that line in a passing morning run |
 | open | Supabase read-retry **unconfirmed**. Needs `transient on attempt` in a *passing* `full_sweep` — a clean run proves nothing (5 of 8 prior runs had a disconnect). | WATCH | any future full_sweep log |
@@ -3468,6 +3468,13 @@ n=160/388** — the only interval excluding zero; breakout −2.4 [−10.3,+6.1]
 - ⚠️ The selection line ("picked −3.20% vs runners-up −11.67%, +8.47%") prints no interval —
   do not quote it as a finding.
 - The arms cost nothing (no Claude calls) and keep running unless the owner says stop.
+- ✅ **Wording applied 2026-12-24 (`2dbbef9`, owner-approved).** Landing headline "Your plan before
+  the market opens"; "AI-curated" and the edge claim removed from the landing page, onboarding,
+  About text and mini-app intro; the track-record section quotes the result dated and marked paper
+  money. Also corrected two false cards there (picks are SCORED at 30 days, not auto-closed at 28;
+  there is no "Claude picks the positive-expectancy subset" backtest gate). Guard:
+  `tests/test_product_claims.py`. **Rule: a pitch surface quotes a result only with its dates, its
+  basis (paper) and its scope (short-term stocks) — never "the app beats the market".**
 
 ### 🏁 PHASE 3: the pullback arm is PROMOTED — short-term stocks are no longer Claude's (2026-11-12)
 
