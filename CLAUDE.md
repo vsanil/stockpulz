@@ -10,7 +10,6 @@
 
 | due | what | waiting on | resolves |
 |---|---|---|---|
-| **now** | **🔴 Every Render deploy since at least 12-24 ends `update_failed`** — auto-deploy is ON and the build succeeds, but the new version never comes up, so Render keeps serving `077e6e3` and nothing after it is live. NOT the code: `3c7d10e` changes only docs + the canary. NOT the packages or memory: `boot_check.yml` installs fresh and starts with Render's command on clean Linux — `/health` in 2 s, ~230 MB. So the cause is in Render's runtime (its env vars or network at start). `deploy_render.yml` (manual) deploys through the `RENDER_API_KEY` secret and lists the last 6 deploys. ⚠️ Do NOT print Render logs into Actions — this repo is public (an attempt was blocked as a data leak). A second service also named `stock-agent` exists: a suspended May cron job, harmless. | OWNER | Render dashboard → stock-agent → Events → the failed deploy → its logs: read the start-up error, then fix; confirm `/health` shows the new commit |
 | **deferred** | **Rotate FIVE credentials** — PAT `ghp_vkMR…` (`admin:org`, widest blast radius), PAT `ghp_3MCR…`, cron-job.org key, Render key, and **`CRON_SECRET` LAST** (needs all 17 cron-job.org URLs updated, `#`→`%23`, or a morning delivery is lost to a silent 401). 🔕 **The owner WAIVED the 09-28 date on 2026-09-25: "dont worry about rotation". Do NOT re-raise it on a schedule — surface it only if a credential is exposed or the owner asks.** The standing trade is unchanged and known: a permanent credential in 18 places with nothing forcing a rotation. | OWNER | the owner re-opens it |
 | ongoing | **Anthropic balance can still hit ZERO between spend alerts** — auto-reload is OFF by choice, and the $20/$35 alerts watch SPEND, not balance. Zero balance = `morning` produces no picks. Ran dry twice in two days (09-05, 09-07). | OWNER | top up, or enable auto-reload |
 | **launch day** | **🔵 Enable BOTH keep-warm jobs — two halves of one mechanism.** `{"job":{"enabled":true}}` on **`8474212` StockPulz-wake** (6:55 AM ET daily → dispatches `keepwarm.yml`; a GitHub runner's curl ESTABLISHES warmth — measured 09-19: dispatch → gunicorn listening in 55 s against a 4-h-cold instance) and **`7746621` StockPulz-keepalive** (7am-7pm ET every 15 min → MAINTAINS it; its own client is refused by a sleeping edge in ~2 s, so alone it can never start the instance). Cost with both ~360 h/mo → account ~510 of 750 h. Alternative: $7/mo Starter on this one service. Both DISABLED now. | OWNER | both enabled on the day |
@@ -3443,6 +3442,34 @@ deps in a gitignored **`.venv`**, run as `.venv\Scripts\python.exe -m pytest tes
   needs `last_seen`, which only the derived loop writes; a never-derived proposal stays waiting.
   Guard: `TestTheInvariant` (2 new tests verified failing without the fix, one driving the real
   `propose`). **A hand proposal still needs the owner's ruling to leave the card.**
+
+### 🔴 Nothing deployed for a day: a new sentry-sdk crashed the app at start-up (2026-12-24/25)
+
+Every Render deploy from `2dbbef9` (12-24) ended `update_failed` and Render kept serving `077e6e3`.
+**Auto-deploy was ON the whole time** — "auto-deploy stopped" (written here first) was wrong; the
+builds succeeded and the new version crashed on import:
+`TypeError: Unknown option 'send_default_pii'` at `webhook.py` `sentry_sdk.init(...)`.
+- **Cause:** `requirements.txt` pins nothing, so each Render build installs the newest release of
+  everything — on **Python 3.14** (Render's default now). `sentry-sdk` 3.x removed
+  `send_default_pii`. The running instance had been built earlier, on 2.x.
+- **Fix (`73e0d22`):** the option is gone from `webhook.py` and `agent.py` (no personal data is the
+  default in both majors), and webhook's init is wrapped in try/except — **error reporting must never
+  stop the app from starting.** Guard: `tests/test_sentry_cannot_block_boot.py` (AST: no removed
+  option, every `sentry_sdk.init` inside a `try`).
+- **`boot_check.yml` (manual) installs fresh and starts the app with Render's exact start command on
+  Python 3.11 / 3.13 / 3.14 and calls `/health`.** Its first version PASSED while Render failed,
+  because it ran without `SENTRY_DSN` and the crashing code is skipped without one. It now sets a
+  dummy DSN. **Rule: a reproduction must exercise the branch production takes — check which env vars
+  gate the code you think you are testing.** Measured: the app starts in ~2 s using ~230 MB.
+- **`deploy_render.yml` (manual) deploys through the `RENDER_API_KEY` repo secret**, picks the
+  service by the URL it serves (a second `stock-agent`, a suspended May cron job, shares the name),
+  lists the last 6 deploys, and only reports success when `/health` shows the new commit.
+- **Render's start-up logs are read in the dashboard (in-app browser, owner signed in), never
+  printed into Actions** — this repo is public; that attempt was rightly blocked as a data leak.
+- **The tell for next time:** `/health` stuck on an old commit + the deploy list showing
+  `update_failed` = the app crashes on start. Read the deploy's logs before blaming auto-deploy.
+- Still open by choice: nothing is pinned, so another breaking release can do this again. The boot
+  check catches it in a minute when run; it is not scheduled.
 
 ### 🔎 Bug and speed sweep (2026-12-24) — found by reading the logs of GREEN runs
 
