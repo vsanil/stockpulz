@@ -62,9 +62,27 @@ jobs:
           BEFORE=$(curl -s -m 120 "$HEALTH_URL" | python3 -c 'import sys,json; print(json.load(sys.stdin).get("commit","?"))' || echo "?")
           echo "serving before: $BEFORE"
 
-          api -X POST -H "Content-Type: application/json" \
+          # Recent deploys: auto-deploy can be ON while every build fails, which
+          # looks exactly like "auto-deploy stopped" from the outside.
+          echo "recent deploys:"
+          api "https://api.render.com/v1/services/$SID/deploys?limit=6" > recent.json || echo "[]" > recent.json
+          python3 - <<'PY' || echo "  (could not read the deploy list)"
+          import json
+          for r in json.load(open("recent.json")):
+              d = r.get("deploy", r)
+              c = d.get("commit") or {}
+              print("  %s  %s  %s  trigger=%s" % ((d.get("createdAt") or "?")[:19], d.get("status"),
+                                                 (c.get("id") or "?")[:7], d.get("trigger")))
+          PY
+
+          CODE=$(curl -sS -o dep.json -w '%{http_code}' -X POST \
+              -H "Authorization: Bearer $RENDER_API_KEY" -H "Accept: application/json" \
+              -H "Content-Type: application/json" \
               -d '{"clearCache":"do_not_clear"}' \
-              "https://api.render.com/v1/services/$SID/deploys" > dep.json
+              "https://api.render.com/v1/services/$SID/deploys")
+          if [ "${CODE:0:1}" != "2" ]; then
+            echo "::error::Render refused the deploy request (HTTP $CODE): $(head -c 400 dep.json)"; exit 1
+          fi
           DID=$(python3 -c 'import json; print(json.load(open("dep.json"))["id"])')
           echo "deploy started: $DID"
 
