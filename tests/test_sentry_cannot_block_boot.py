@@ -1,0 +1,62 @@
+"""Error reporting must never stop the app from starting (2026-12-25).
+
+sentry-sdk 3.x removed the `send_default_pii` option. webhook.py passed it, so
+the app raised TypeError at import and every Render deploy from 12-24 failed at
+start-up, leaving old code live. The boot check missed it because it ran without
+SENTRY_DSN, which skips the set-up code entirely.
+"""
+import ast
+from pathlib import Path
+
+import yaml
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def _init_calls(path):
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    parents = {}
+    for node in ast.walk(tree):
+        for child in ast.iter_child_nodes(node):
+            parents[child] = node
+    for node in ast.walk(tree):
+        if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                and node.func.attr == "init"
+                and isinstance(node.func.value, ast.Name) and node.func.value.id == "sentry_sdk"):
+            yield node, parents
+
+
+def _project_files():
+    for p in ROOT.glob("*.py"):
+        yield p
+    yield from (ROOT / "scripts").glob("*.py")
+
+
+def test_no_sentry_init_passes_an_option_sentry_3_removed():
+    bad = [f"{p.name}:{n.lineno}" for p in _project_files() for n, _ in _init_calls(p)
+           if any(k.arg == "send_default_pii" for k in n.keywords)]
+    assert not bad, bad
+
+
+def test_every_sentry_init_is_inside_a_try():
+    unguarded = []
+    for p in _project_files():
+        for node, parents in _init_calls(p):
+            cur, guarded = node, False
+            while cur in parents:
+                cur = parents[cur]
+                if isinstance(cur, ast.Try):
+                    guarded = True
+                    break
+            if not guarded:
+                unguarded.append(f"{p.name}:{node.lineno}")
+    assert not unguarded, unguarded
+    assert any(True for p in _project_files() for _ in _init_calls(p)), "scan found no init call at all"
+
+
+def test_the_boot_check_runs_the_sentry_path_on_renders_python():
+    wf = yaml.safe_load((ROOT / ".github/workflows/boot_check.yml").read_text(encoding="utf-8"))
+    job = wf["jobs"]["boot"]
+    assert "3.14" in job["strategy"]["matrix"]["python"]
+    start = [s for s in job["steps"] if s.get("name", "").startswith("Start with")][0]
+    assert start["env"].get("SENTRY_DSN"), "without a DSN the Sentry set-up code never runs"

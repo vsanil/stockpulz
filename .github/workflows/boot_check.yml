@@ -18,7 +18,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python: ["3.11", "3.13"]
+        # 3.14 is what Render builds with today (seen in its logs, 2026-12-25).
+        python: ["3.11", "3.13", "3.14"]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -31,6 +32,10 @@ jobs:
       - name: Start with Render's start command and call /health
         env:
           PORT: "10000"
+          # A syntactically valid but unreachable DSN, so the Sentry set-up
+          # code actually runs. Without it that code is skipped, which is
+          # exactly how a Sentry start-up crash slipped past this check.
+          SENTRY_DSN: "https://public@o0.ingest.example.invalid/1"
         run: |
           set -u
           # render.yaml startCommand; gunicorn binds to $PORT when no --bind is given.

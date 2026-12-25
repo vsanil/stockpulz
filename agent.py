@@ -42,7 +42,7 @@ try:
     import sentry_sdk
     _sentry_dsn = os.environ.get("SENTRY_DSN", "")
     if _sentry_dsn:
-        sentry_sdk.init(dsn=_sentry_dsn, send_default_pii=False, traces_sample_rate=0.0)
+        sentry_sdk.init(dsn=_sentry_dsn, traces_sample_rate=0.0)
 except Exception:
     pass  # Sentry is non-critical — never block the agent
 

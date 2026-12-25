@@ -27,13 +27,19 @@ from sentry_sdk.integrations.flask import FlaskIntegration
 
 _sentry_dsn = os.environ.get("SENTRY_DSN", "")
 if _sentry_dsn:
-    sentry_sdk.init(
-        dsn=_sentry_dsn,
-        integrations=[FlaskIntegration()],
-        send_default_pii=False,
-        traces_sample_rate=0.1,
-        environment=os.environ.get("RENDER_EXTERNAL_URL", "development"),
-    )
+    # Error reporting must never stop the app from starting. sentry-sdk 3.x
+    # removed the `send_default_pii` option (no personal data is its default),
+    # and passing it raised TypeError at import: every Render deploy from
+    # 2026-12-24 crashed here and Render kept serving old code.
+    try:
+        sentry_sdk.init(
+            dsn=_sentry_dsn,
+            integrations=[FlaskIntegration()],
+            traces_sample_rate=0.1,
+            environment=os.environ.get("RENDER_EXTERNAL_URL", "development"),
+        )
+    except Exception as _sentry_exc:
+        print(f"[webhook] Sentry init failed, continuing without it: {_sentry_exc}")
 
 from config_manager import get_config, get_allowed_users, et_today
 from datefmt import strftime_portable
