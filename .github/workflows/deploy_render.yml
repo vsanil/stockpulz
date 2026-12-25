@@ -1,0 +1,80 @@
+# Deploy the latest commit of main to Render, on demand.
+#
+# Why it exists: Render's auto-deploy stopped picking up pushes in December
+# 2026 (nothing after 077e6e3 went live), and the dashboard needs the owner's
+# sign-in. This uses the RENDER_API_KEY repo secret, which the key never leaves.
+#
+# It only starts a deploy and reports. It does NOT change any service setting
+# (auto-deploy, plan, env vars) - those stay the owner's decision.
+#
+# Done means /health reports the commit this run deployed, not merely that the
+# deploy API said "live": /health once returned 200 on stale code for weeks.
+name: Deploy to Render
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-render
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Deploy and confirm it is live
+        env:
+          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+          SERVICE_NAME: stock-agent
+          HEALTH_URL: https://stock-agent-enqx.onrender.com/health
+        run: |
+          set -euo pipefail
+          api() { curl -fsS -H "Authorization: Bearer $RENDER_API_KEY" -H "Accept: application/json" "$@"; }
+
+          # Find the service by name (never hard-code an id in a public repo).
+          api "https://api.render.com/v1/services?name=$SERVICE_NAME&limit=20" > svc.json
+          OUT=$(python3 - <<'PY'
+          import json, os
+          rows = json.load(open("svc.json"))
+          s = [r["service"] for r in rows if r["service"]["name"] == os.environ["SERVICE_NAME"]]
+          if len(s) != 1:
+              raise SystemExit(f"expected exactly one service named {os.environ['SERVICE_NAME']}, found {len(s)}")
+          s = s[0]
+          print(s["id"], s.get("autoDeploy"), s.get("suspended"), s.get("branch"))
+          PY
+          )
+          read -r SID AUTO SUSP BRANCH <<<"$OUT"
+          echo "service: $SERVICE_NAME  autoDeploy=$AUTO  suspended=$SUSP  branch=$BRANCH"
+          [ "$AUTO" = "yes" ] || echo "::warning::Render auto-deploy is '$AUTO' for $SERVICE_NAME - pushes will not deploy on their own until it is turned back on in the dashboard."
+
+          BEFORE=$(curl -s -m 120 "$HEALTH_URL" | python3 -c 'import sys,json; print(json.load(sys.stdin).get("commit","?"))' || echo "?")
+          echo "serving before: $BEFORE"
+
+          api -X POST -H "Content-Type: application/json" \
+              -d '{"clearCache":"do_not_clear"}' \
+              "https://api.render.com/v1/services/$SID/deploys" > dep.json
+          DID=$(python3 -c 'import json; print(json.load(open("dep.json"))["id"])')
+          echo "deploy started: $DID"
+
+          STATUS=""
+          for i in $(seq 1 60); do
+            sleep 15
+            STATUS=$(api "https://api.render.com/v1/services/$SID/deploys/$DID" | python3 -c 'import sys,json; print(json.load(sys.stdin).get("status"))')
+            echo "  $((i*15))s  $STATUS"
+            case "$STATUS" in
+              live) break ;;
+              build_failed|update_failed|canceled|deactivated|pre_deploy_failed)
+                echo "::error::Render deploy $DID ended as $STATUS"; exit 1 ;;
+            esac
+          done
+          [ "$STATUS" = "live" ] || { echo "::error::deploy $DID not live after 15 min (last: $STATUS)"; exit 1; }
+
+          WANT=$(git ls-remote "https://github.com/${GITHUB_REPOSITORY}.git" "refs/heads/$BRANCH" | cut -c1-7)
+          GOT=$(curl -s -m 120 "$HEALTH_URL" | python3 -c 'import sys,json; print(json.load(sys.stdin).get("commit","?"))' || echo "?")
+          echo "branch head: $WANT   /health now: $GOT   (was $BEFORE)"
+          if [ "$GOT" = "$WANT" ]; then
+            echo "OK - $WANT is live"
+          else
+            echo "::error::Render says live but /health reports $GOT, not $WANT"; exit 1
+          fi
