@@ -2352,7 +2352,7 @@ def run_midday_check():
                 body    = divider.join(insight_blocks)
                 header  = f"📋 <b>Portfolio Insights</b>\n\n" if len(insight_blocks) > 1 else ""
                 try:
-                    send_message(f"{header}{body}", chat_id=uid, parse_mode="HTML")
+                    send_message(f"{header}{body}", chat_id=uid)
                 except Exception as _send_exc:
                     print(f"[agent] insight digest send failed for {uid}: {_send_exc}")
 
@@ -2630,7 +2630,7 @@ def run_news_check():
             if story_blocks:
                 header = f"📰 <b>Position News ({len(story_blocks)} stor{'y' if len(story_blocks)==1 else 'ies'})</b>\n\n"
                 body   = "\n\n──────────────\n\n".join(story_blocks)
-                send_message(header + body, chat_id=uid, parse_mode="HTML")
+                send_message(header + body, chat_id=uid)
         except Exception as exc:
             print(f"[agent] news_check: send failed for {uid} (non-critical): {exc}")
 

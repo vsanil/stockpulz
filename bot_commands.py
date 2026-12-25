@@ -1011,7 +1011,7 @@ def handle_callback_query(callback_query: dict) -> None:
                     chat_id=chat_id,
                 )
             else:
-                send_message(success_msg, chat_id=chat_id, parse_mode="HTML")
+                send_message(success_msg, chat_id=chat_id)
             try:
                 from config_manager import increment_buy_count
                 cfg2 = get_config()
@@ -1021,7 +1021,7 @@ def handle_callback_query(callback_query: dict) -> None:
                 print(f"[bot] buy count increment failed (non-critical): {exc3}")
         except Exception as exc:
             print(f"[bot] confirm_buy failed for {ticker}: {exc}")
-            send_message(f"⚠️ Couldn't log <b>{ticker}</b> — try <code>/bought {ticker}</code> instead.", chat_id=chat_id, parse_mode="HTML")
+            send_message(f"⚠️ Couldn't log <b>{ticker}</b> — try <code>/bought {ticker}</code> instead.", chat_id=chat_id)
         return
 
     elif action == "skip_buy":

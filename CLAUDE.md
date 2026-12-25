@@ -3444,6 +3444,40 @@ deps in a gitignored **`.venv`**, run as `.venv\Scripts\python.exe -m pytest tes
   Guard: `TestTheInvariant` (2 new tests verified failing without the fix, one driving the real
   `propose`). **A hand proposal still needs the owner's ruling to leave the card.**
 
+### 🔎 Bug and speed sweep (2026-12-24) — found by reading the logs of GREEN runs
+
+187 successful runs since 12-21, every error-like line grouped and counted. Five fixes, all
+behind green workflows:
+- **NaN killed the screener-cache save to Supabase** (`Out of range float values are not JSON
+  compliant`, both prescreener runs on 12-23). It fell back to the Gist, the morning read Supabase,
+  found no fresh cache and screened live: 11 min instead of 2. The log still said "Screener cache
+  saved". `storage.json_safe()` now turns NaN/Infinity into None on BOTH Supabase write paths
+  (`write`, `write_user`). This is a likely cause of other cache misses too.
+- **Four `send_message(..., parse_mode="HTML")` calls raised TypeError** — send_message takes
+  no such argument (it always sends HTML). The midday **Portfolio Insights** digest and the
+  **Position News** alert never reached anyone; two bot replies after "I Bought This" raised
+  instead of answering. Guard: an AST scan checks every call to a Telegram send function against
+  that function's real signature, so the whole class is closed, not these four.
+- **Alpaca snapshots sent `BRK-B`** (Alpaca spells it `BRK.B` and rejects the whole 500-symbol
+  request): 26 `Alpaca snapshot error: 400` in the window. Same bug the bars fetch had in August;
+  the snapshot call never used `_alpaca_syms`.
+- **`/positions` (4.0 s) and `/bestsetup` (7.0 s) made one slow Yahoo `.info` call per ticker,
+  serially** — `/bestsetup` per TRADE, and it looked up coins under bare symbols. Both now run the
+  lookups concurrently (max 6); `/bestsetup` asks once per ticker and skips coins.
+- **`full_sweep` now times every GET and command** and prints the slowest ten to its log (not the
+  DM). First reading (CI, in-process, not Render): `/api/miniapp/picks` 2.6 s (4 serial storage
+  reads, but the mini-app paints from its local cache first, so users see a background refresh),
+  `/dividends` 1.7 s, `/markets` 1.1 s; everything else under 0.4 s.
+- **Left alone, by judgement:** `/picks` (serial reads, hidden by the client cache), the
+  `options_flow` "no underlying price" lines (options already withheld), delisted names in the
+  evaluator (WBD, AES, KVUE — already reported as unpriced).
+- **The biggest speed problem is not code:** the Render cold start measured 91 s on 12-24. Only
+  the launch-day keep-warm jobs or a paid plan fix that.
+- Guards: `tests/test_sweep_fixes_2026_12.py` (6 of 7 fail with the fixes reverted; the 7th checks
+  the scanner can see an offender), `tests/test_slow_bot_commands.py` (2 of 4 fail reverted; the
+  other 2 pin behaviour that was already right). The positions test also caught that the command
+  makes a real Claude call for guidance — tests must stub `_get_client`.
+
 ### 🏁 FINAL READ (2026-12-24) — pullback keeps its place; the program ENDS here
 
 Read three days late (due 12-21). `show_standings.yml` run 51623733517 (SupabaseBackend) +

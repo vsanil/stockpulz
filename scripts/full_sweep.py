@@ -43,9 +43,14 @@ os.environ.setdefault("MINIAPP_AUTH_DISABLED", "1")
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+import time
+
 import requests
 
 RESULTS: list[tuple[str, bool, str]] = []
+# (name, seconds) for every timed GET and command — the only production-like
+# latency figures this project has. Printed to the LOG, never the DM.
+TIMINGS: list[tuple[str, float]] = []
 
 
 def _check(name: str, ok: bool, detail: str = "") -> None:
@@ -176,10 +181,13 @@ def sweep_get_endpoints(client, admin: str) -> None:
         full = f"{p}{sep}chat_id={admin}"
         name = "GET " + p.split("?")[0]
         try:
+            t0 = time.perf_counter()
             r = client.get(full)
+            secs = time.perf_counter() - t0
+            TIMINGS.append((name, secs))
             j = r.get_json(silent=True)
             ok = r.status_code < 500 and j is not None
-            _check(name, ok, f"{r.status_code}" + ("" if ok else f" · body={r.data[:60]}"))
+            _check(name, ok, f"{r.status_code} · {secs:.2f}s" + ("" if ok else f" · body={r.data[:60]}"))
         except Exception as e:
             _check(name, False, f"exc: {e}")
 
@@ -199,9 +207,12 @@ def sweep_bot_commands(admin: str) -> None:
     for c in cmds:
         name = "cmd " + c.split()[0]
         try:
+            t0 = time.perf_counter()
             reply = handle_incoming_command(c, chat_id=admin)
+            secs = time.perf_counter() - t0
+            TIMINGS.append((name, secs))
             ok = (reply is None) or (isinstance(reply, str) and "Something went wrong" not in reply)
-            _check(name, ok, "" if ok else f"reply={str(reply)[:60]}")
+            _check(name, ok, f"{secs:.2f}s" + ("" if ok else f" · reply={str(reply)[:60]}"))
         except Exception as e:
             _check(name, False, f"exc: {e}")
 
@@ -279,6 +290,14 @@ def build_report() -> str:
     return "\n".join(lines)
 
 
+def slowest_report(n: int = 10) -> str:
+    """The n slowest timed calls, slowest first. Log only."""
+    rows = sorted(TIMINGS, key=lambda t: t[1], reverse=True)[:n]
+    lines = [f"[full_sweep] slowest {len(rows)} of {len(TIMINGS)} timed calls:"]
+    lines += [f"  {secs:6.2f}s  {name}" for name, secs in rows]
+    return "\n".join(lines)
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--dry-run", action="store_true", help="print only, don't send")
@@ -315,6 +334,7 @@ def main() -> int:
     finally:
         _unmute_telegram()
 
+    print("\n" + slowest_report())
     report = build_report()
     print("\n" + "=" * 60 + "\n" + report.replace("<b>", "").replace("</b>", "")
           .replace("<i>", "").replace("</i>", ""))

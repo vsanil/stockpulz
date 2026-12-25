@@ -799,8 +799,12 @@ def _get_alpaca_snapshots(tickers: list[str]) -> dict[str, float]:
     }
     url = "https://data.alpaca.markets/v2/stocks/snapshots"
 
-    for i in range(0, len(tickers), chunk_size):
-        chunk = tickers[i:i + chunk_size]
+    # Class shares (BRK-B, BF-B) must be sent in Alpaca's dot spelling: one
+    # unknown symbol makes Alpaca reject the WHOLE 500-ticker request with a
+    # 400, which was throwing away every snapshot in that chunk on every run.
+    syms, back = _alpaca_syms(tickers)
+    for i in range(0, len(syms), chunk_size):
+        chunk = syms[i:i + chunk_size]
         try:
             resp = requests.get(
                 url,
@@ -818,7 +822,7 @@ def _get_alpaca_snapshots(tickers: list[str]) -> dict[str, float]:
                             (snap.get("latestQuote") or {}).get("ap") or \
                             (snap.get("dailyBar") or {}).get("c")
                     if price:
-                        prices[ticker.upper()] = float(price)
+                        prices[back.get(ticker.upper(), ticker.upper())] = float(price)
                 except Exception:
                     pass
         except Exception as exc:

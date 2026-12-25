@@ -1252,42 +1252,59 @@ def _cmd_trades(text: str, original: str, chat_id: str) -> "str | None":
             pass
 
         send_typing_action(chat_id)   # fires while yfinance .info calls run
-        for t in stock_trades:
-            ticker = t["ticker"]
+
+        # Each lookup is independent, so they run concurrently. They used to run
+        # one after another, which made /positions wait ~0.5-1 s per holding.
+        def _stock_lookup(ticker):
+            """(price, sector, name) for one stock; never raises."""
             try:
-                info   = yf.Ticker(ticker).info
-                price  = (info.get("currentPrice") or info.get("regularMarketPrice")
-                          or info.get("previousClose"))
-                if price:
-                    prices[ticker] = round(float(price), 2)
-                sector_by_ticker[ticker] = info.get("sector", "Unknown")
+                info  = yf.Ticker(ticker).info
+                price = (info.get("currentPrice") or info.get("regularMarketPrice")
+                         or info.get("previousClose"))
                 raw_name = info.get("shortName") or info.get("longName") or ""
                 if raw_name:
                     for suffix in (", Inc.", " Inc.", " Corp.", " Corporation", " & Co.", " Co.", " Ltd.", " plc"):
                         if raw_name.endswith(suffix):
                             raw_name = raw_name[:-len(suffix)]
                             break
-                    names_by_ticker[ticker] = raw_name[:22]
+                return (round(float(price), 2) if price else None,
+                        info.get("sector", "Unknown"), raw_name[:22])
             except Exception:
-                sector_by_ticker[ticker] = "Unknown"
+                return None, "Unknown", ""
 
-        for t in crypto_trades:
-            ticker    = t["ticker"]
+        def _crypto_price(ticker):
+            """Live price for one coin, or None; never raises."""
             yf_sym_c = yf_symbol(ticker)
             try:
                 fi    = yf.Ticker(yf_sym_c).fast_info
                 price = getattr(fi, "last_price", None) or getattr(fi, "regular_market_price", None)
                 if price:
-                    prices[ticker] = round(float(price), 2)
-                    continue
+                    return round(float(price), 2)
             except Exception:
                 pass
             try:
                 hist = yf.Ticker(yf_sym_c).history(period="1d", interval="1m")
                 if not hist.empty:
-                    prices[ticker] = round(float(hist["Close"].iloc[-1]), 2)
+                    return round(float(hist["Close"].iloc[-1]), 2)
             except Exception:
                 pass
+            return None
+
+        from concurrent.futures import ThreadPoolExecutor as _TPE
+        _crypto_tickers = [t["ticker"] for t in crypto_trades]
+        if stock_tickers or _crypto_tickers:
+            with _TPE(max_workers=min(6, len(stock_tickers) + len(_crypto_tickers))) as _pool:
+                _s_res = list(_pool.map(_stock_lookup, stock_tickers))
+                _c_res = list(_pool.map(_crypto_price, _crypto_tickers))
+            for ticker, (price, sector, name) in zip(stock_tickers, _s_res):
+                if price:
+                    prices[ticker] = price
+                sector_by_ticker[ticker] = sector
+                if name:
+                    names_by_ticker[ticker] = name
+            for ticker, price in zip(_crypto_tickers, _c_res):
+                if price:
+                    prices[ticker] = price
 
         # Earnings in next 2 days
         earnings_map: dict[str, str] = _get_earnings(stock_tickers, days_ahead=2) if stock_tickers else {}
@@ -2050,15 +2067,32 @@ def _cmd_trades(text: str, original: str, chat_id: str) -> "str | None":
         # Sector breakdown via yfinance (cached on trade records, fallback to lookup)
         try:
             import yfinance as yf
+            from concurrent.futures import ThreadPoolExecutor as _TPE
+            from price_checker import CRYPTO_SYMBOLS as _CRYPTO
+
+            def _is_coin(t):
+                return ((t.get("asset_type") or "").lower() == "crypto"
+                        or str(t.get("ticker", "")).upper() in _CRYPTO)
+
+            def _sector_of(ticker):
+                try:
+                    return yf.Ticker(ticker).info.get("sector", "Unknown")
+                except Exception:
+                    return "Unknown"
+
+            # One lookup per TICKER, not per trade, run concurrently. Coins are
+            # skipped: they have no sector, and a bare coin symbol on Yahoo can
+            # be an unrelated instrument that does have one.
+            todo = sorted({t["ticker"] for t in closed
+                           if not t.get("_sector") and not _is_coin(t)})
+            looked = {}
+            if todo:
+                with _TPE(max_workers=min(6, len(todo))) as _pool:
+                    looked = dict(zip(todo, _pool.map(_sector_of, todo)))
+
             by_sector: dict = _dd(list)
             for t in closed:
-                sector = t.get("_sector")
-                if not sector:
-                    try:
-                        sector = yf.Ticker(t["ticker"]).info.get("sector", "Unknown")
-                        t["_sector"] = sector   # cache on record (not persisted, but useful in this run)
-                    except Exception:
-                        sector = "Unknown"
+                sector = None if _is_coin(t) else (t.get("_sector") or looked.get(t["ticker"], "Unknown"))
                 if sector and sector != "Unknown":
                     by_sector[sector].append(t)
 

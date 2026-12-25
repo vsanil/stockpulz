@@ -21,6 +21,7 @@ Supabase schema (run once in the Supabase SQL editor):
 from __future__ import annotations
 
 import json
+import math
 import os
 import time
 from abc import ABC, abstractmethod
@@ -140,6 +141,25 @@ class StorageBackend(ABC):
 # read() path, looks like "file missing" and invites a clobber. At current
 # per-user sizes user_trades/price_alerts cross 1 MB around ~75-90 users, so this
 # is a real wall, not a hypothetical.
+def json_safe(obj):
+    """Return a copy of obj with every NaN/Infinity float replaced by None.
+
+    Postgres JSON rejects non-finite numbers ("Out of range float values are not
+    JSON compliant"). A screener result that carries one NaN made the WHOLE
+    screener_cache.json write to Supabase fail on 2026-12-23. The write then fell
+    back to the Gist, the morning run read Supabase, found no fresh cache and ran
+    the full 600-ticker screen live, adding about ten minutes to that day's picks.
+    None is what the app already renders for a missing value.
+    """
+    if isinstance(obj, float):
+        return obj if math.isfinite(obj) else None
+    if isinstance(obj, dict):
+        return {k: json_safe(v) for k, v in obj.items()}
+    if isinstance(obj, (list, tuple)):
+        return [json_safe(v) for v in obj]
+    return obj
+
+
 def _gist_content(meta: dict, headers: dict) -> str:
     raw = meta.get("content", "")
     if meta.get("truncated") and meta.get("raw_url"):
@@ -380,7 +400,7 @@ class SupabaseBackend(StorageBackend):
     def write(self, filename: str, data: dict | list) -> None:
         try:
             self._client.table("documents").upsert(
-                {"filename": filename, "content": data},
+                {"filename": filename, "content": json_safe(data)},
                 on_conflict="filename",
             ).execute()
         except Exception as exc:
@@ -421,7 +441,7 @@ class SupabaseBackend(StorageBackend):
         resp = self._client.rpc("upsert_user_record", {
             "p_filename": filename,
             "p_chat_id": str(chat_id),
-            "p_content": content,
+            "p_content": json_safe(content),
             "p_expected_version": expected_version,
         }).execute()
         return resp.data if resp is not None else None
