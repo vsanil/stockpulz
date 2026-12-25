@@ -32,14 +32,25 @@ jobs:
           set -euo pipefail
           api() { curl -fsS -H "Authorization: Bearer $RENDER_API_KEY" -H "Accept: application/json" "$@"; }
 
-          # Find the service by name (never hard-code an id in a public repo).
+          # Find the service by name + URL (never hard-code an id in a public repo).
           api "https://api.render.com/v1/services?name=$SERVICE_NAME&limit=20" > svc.json
           OUT=$(python3 - <<'PY'
-          import json, os
+          import json, os, sys
+          from urllib.parse import urlsplit
           rows = json.load(open("svc.json"))
-          s = [r["service"] for r in rows if r["service"]["name"] == os.environ["SERVICE_NAME"]]
+          named = [r["service"] for r in rows if r["service"]["name"] == os.environ["SERVICE_NAME"]]
+          host = urlsplit(os.environ["HEALTH_URL"]).netloc
+          # More than one service can carry the name (one was found in Dec 2026),
+          # so pick the one that SERVES the app's URL, and list every candidate.
+          for c in named:
+              d = c.get("serviceDetails") or {}
+              print(f"candidate: id=...{c['id'][-4:]} type={c.get('type')} url={d.get('url')} "
+                    f"plan={d.get('plan')} autoDeploy={c.get('autoDeploy')} suspended={c.get('suspended')} "
+                    f"branch={c.get('branch')} repo={c.get('repo')} created={c.get('createdAt')}",
+                    file=sys.stderr)
+          s = [c for c in named if urlsplit((c.get("serviceDetails") or {}).get("url") or "").netloc == host]
           if len(s) != 1:
-              raise SystemExit(f"expected exactly one service named {os.environ['SERVICE_NAME']}, found {len(s)}")
+              raise SystemExit(f"expected exactly one {os.environ['SERVICE_NAME']} serving {host}, found {len(s)}")
           s = s[0]
           print(s["id"], s.get("autoDeploy"), s.get("suspended"), s.get("branch"))
           PY
