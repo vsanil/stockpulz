@@ -1,0 +1,49 @@
+# Start the web app the way Render does, and check it answers /health.
+#
+# Why: in December 2026 every Render deploy built fine and then ended
+# "update_failed" - the new version never came up, so Render kept serving
+# old code (077e6e3) while nothing in the app had changed. requirements.txt
+# pins nothing, so each build installs the newest release of everything.
+# This reproduces that build on a clean Linux machine, with no secrets and no
+# production data: if the app cannot start here, it cannot start on Render.
+name: Boot check
+
+on:
+  workflow_dispatch:
+
+jobs:
+  boot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Install exactly as Render's build does
+        run: pip install -r requirements.txt
+      - name: Show the versions that matter
+        run: pip list --format=freeze | grep -iE '^(gunicorn|flask|werkzeug|pandas|numpy|anthropic|yfinance|supabase|httpx)=='
+      - name: Start with Render's start command and call /health
+        env:
+          PORT: "10000"
+        run: |
+          set -u
+          # render.yaml startCommand; gunicorn binds to $PORT when no --bind is given.
+          gunicorn --workers 1 --threads 8 --timeout 120 webhook:app > boot.log 2>&1 &
+          PID=$!
+          ok=""
+          for i in $(seq 1 60); do
+            sleep 2
+            if ! kill -0 "$PID" 2>/dev/null; then echo "gunicorn EXITED after $((i*2))s"; break; fi
+            code=$(curl -s -o health.json -w '%{http_code}' -m 5 http://127.0.0.1:10000/health || true)
+            if [ "$code" = "200" ]; then ok="yes"; echo "/health 200 after $((i*2))s: $(cat health.json)"; break; fi
+          done
+          echo "----- gunicorn output -----"
+          cat boot.log
+          kill "$PID" 2>/dev/null || true
+          [ -n "$ok" ] || { echo "::error::the app did not answer /health within 120s on Python ${{ matrix.python }}"; exit 1; }
