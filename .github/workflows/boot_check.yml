@@ -43,6 +43,16 @@ jobs:
             code=$(curl -s -o health.json -w '%{http_code}' -m 5 http://127.0.0.1:10000/health || true)
             if [ "$code" = "200" ]; then ok="yes"; echo "/health 200 after $((i*2))s: $(cat health.json)"; break; fi
           done
+          # Render's free plan kills the instance above 512 MB. Measure the
+          # worker (the process that imports the app) after it has served a
+          # request, plus a few more requests a real start would see.
+          for path in /health /api/miniapp/regime /; do curl -s -o /dev/null -m 20 "http://127.0.0.1:10000$path" || true; done
+          sleep 3
+          for w in $(pgrep -P "$PID" || true) "$PID"; do
+            if [ -r "/proc/$w/status" ]; then
+              echo "memory pid $w: $(grep -E 'VmRSS|VmHWM' /proc/$w/status | tr -s ' \t' ' ' | tr '\n' ' ')"
+            fi
+          done
           echo "----- gunicorn output -----"
           cat boot.log
           kill "$PID" 2>/dev/null || true
