@@ -624,6 +624,8 @@ inside a single process.
   (`_release_if_unsent`, or `"dedup_keys"` on a `_fanout` message). Otherwise one Telegram
   failure silences a stop hit for 30 days.
 - **Never build a key with `hash()`**: Python salts it per process.
+- **A key checked inside a per-user loop must contain the uid.** The news and pre-earnings keys
+  named only the ticker, so only the first holder of a ticker was ever told (fixed 12-26).
 - **dry_run, mock_data and owner_only runs keep keys in memory**, because some keys are shared
   by all users and a test run would silence the real alert.
 - **Not Upstash on purpose**: its free plan is one database, PiQValet depends on it, and
@@ -1089,7 +1091,7 @@ inside a single process.
   four fan-out tags AND that the docstring mentions the three non-obvious ones, so the next
   reader — or a self-heal agent told to "simplify" — cannot make the same deletion.
   ❌ **The second `news_check` (13:00 ET) is NOT redundant.** Stories dedupe on
-  symbol + title + day, gated by `_is_alerted`, so the afternoon run
+  user + symbol + title + day, gated by `_is_alerted`, so the afternoon run
   **cannot** resend a morning story — it only delivers news that did not exist at 08:30.
   Removing it drops real alerts. Pinned by `test_the_dedup_key_is_scoped_to_the_day_not_the_run`.
   🔎 **`prescreener`'s three triggers — MEASURED 2026-09-06, and the answer is the OPPOSITE of

@@ -286,6 +286,43 @@ class TestTheRealAlerts:
             assert not agent._check_cash_position(*args)
 
 
+class TestEveryHolderIsTold:
+    """🔴 These keys once named only the ticker, so the first user in the loop
+    used the key up and every other holder of that ticker was told nothing."""
+
+    @pytest.fixture
+    def two_holders(self, table, monkeypatch):
+        import time
+        import types
+        now = time.time()
+        ticker = types.SimpleNamespace(
+            news=[{"title": "AAA beats earnings and raises guidance", "publisher": "P",
+                   "link": "", "providerPublishTime": now - 60}],
+            info={"earningsTimestamp": now + 30 * 3600})
+        monkeypatch.setitem(sys.modules, "yfinance",
+                            types.SimpleNamespace(Ticker=lambda s: ticker))
+        monkeypatch.setattr(agent, "_log_cron_run", lambda m: None)
+        monkeypatch.setattr(agent, "_all_recipients", lambda: ["U1", "U2"])
+        monkeypatch.setattr(agent, "_is_quiet_hours", lambda uid: False)
+        monkeypatch.setattr(agent, "get_user_config", lambda uid: {})
+        monkeypatch.setattr(agent, "load_user_trade_log",
+                            lambda uid: {"open": [{"ticker": "AAA"}]})
+        got = []
+        monkeypatch.setattr(agent, "send_message",
+                            lambda text, chat_id=None: got.append(chat_id) or True)
+        monkeypatch.setattr(agent, "broadcast_all", lambda ps: (
+            got.extend(p["chat_id"] for p in ps), {p["chat_id"]: True for p in ps})[1])
+        return got
+
+    @pytest.mark.parametrize("job", ["run_news_check", "run_pre_earnings_guidance"])
+    def test_both_get_it_once(self, two_holders, job):
+        getattr(agent, job)()
+        assert sorted(two_holders) == ["U1", "U2"]
+        new_run()
+        getattr(agent, job)()
+        assert sorted(two_holders) == ["U1", "U2"], "the next run must not repeat it"
+
+
 def test_a_news_story_is_recognised_by_a_really_separate_process(tmp_path):
     """Two real interpreters with different hash seeds: hash(title) differs
     between them, which is why the news key could never match across runs."""

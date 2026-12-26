@@ -2642,7 +2642,7 @@ def run_news_check():
                     # Not hash(): Python salts it per process, so the 13:00 run
                     # could never recognise an 08:30 story.
                     _title_id = hashlib.sha1(title.encode("utf-8")).hexdigest()[:12]
-                    dedup_key = f"news_{sym}_{_title_id}_{et_today()}"
+                    dedup_key = f"news_{uid}_{sym}_{_title_id}_{et_today()}"
                     if _is_alerted(dedup_key):
                         continue
                     _mark_alerted(dedup_key)
@@ -2701,7 +2701,7 @@ def run_pre_earnings_guidance():
             all_tickers   = list(dict.fromkeys(open_tickers + watch_tickers))
 
             for sym in all_tickers:
-                dedup_key = f"preearnings_{sym}_{et_today()}"
+                dedup_key = f"preearnings_{uid}_{sym}_{et_today()}"
                 if _is_alerted(dedup_key):
                     continue
                 try:
