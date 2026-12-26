@@ -64,7 +64,11 @@ def _stub_store(monkeypatch, *, real=(), paper=()):
     today = os_free_datetime.date(2026, 9, 16)
     monkeypatch.setattr(cm, "et_today", lambda: today)
     monkeypatch.setattr(cm, "load_picks",
-                        lambda: {"_saved_date": today.isoformat(), "stocks": [{"ticker": "X"}]})
+                        lambda: {"_saved_date": today.isoformat(), "stocks": {"short_term": [{"ticker": "X"}]}})
+    import sim_portfolio
+    import synthetic_user
+    monkeypatch.setattr(synthetic_user, "_state", lambda uid: {})
+    monkeypatch.setattr(sim_portfolio, "load", lambda uid: {})
     monkeypatch.setattr(cm, "load_user_trade_log",
                         lambda uid: {"open": [{"ticker": t, "opened_date": today.isoformat()}
                                               for t in real]})

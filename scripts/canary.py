@@ -678,6 +678,36 @@ def check_morning_cache_hit_rate() -> None:
                         f"landed before 11:00 UTC; missed {', '.join(misses)}."))
 
 
+def _unexplained_picks(picks: dict, log: dict, paper: dict, uid: str, iso: str) -> list:
+    """Today's picks the bot neither owns nor recorded a reason for declining.
+
+    Mirrors `synthetic_user.phase_open`, and imports its pick list and real-buy
+    cap rather than copying them. What counts as a reason differs by leg:
+      * window breach (`skipped`) - the published entry rule; covers both legs;
+      * book rule (`held`) - the PAPER book was full. It does NOT excuse a
+        missing REAL stock buy, which has no such limit.
+    Failures inside the bot (storage writes, prices, the sizer) are only logged,
+    never recorded, so they surface here as unexplained. "Already owned" is read
+    from the LIVE store, not the bot's own state file, so a run that wrote its
+    positions to the wrong store does not vouch for itself.
+    Raises if the bot's state cannot be read.
+    """
+    import synthetic_user as su
+    st = su._state(uid)
+
+    def _today(key):
+        return {str(r.get("t", "")).upper() for r in (st.get(key) or [])
+                if str(r.get("date", ""))[:10] == iso}
+    skipped, held = _today("skipped"), _today("held")
+    owned = {str(t.get("ticker", "")).upper()
+             for t in (log.get("open") or []) + (paper.get("positions") or [])}
+    fresh = [u for u in su._universe(picks) if u["t"] not in owned]
+    due_real = [u["t"] for u in fresh if u["atype"] == "stock"][:su._MAX_REAL]
+    missing = [t for t in due_real if t not in skipped]
+    missing += [u["t"] for u in fresh if u["t"] not in skipped | held]
+    return list(dict.fromkeys(missing))
+
+
 def check_synthetic_user() -> None:
     """Did the synthetic-user bot actually OPEN positions today?
 
@@ -699,6 +729,13 @@ def check_synthetic_user() -> None:
     Silent when there is nothing to verify: it only runs Mon-Fri, and with no
     picks there is correctly nothing to buy. A check that cries wolf on weekends
     trains you to ignore it.
+
+    Opening nothing is also CORRECT when the bot declined every pick for a
+    recorded reason. On 2026-12-25 (market closed, so no stock picks) the paper
+    book was full and it held all four; this check called that blind and
+    summoned self-heal. It now passes only when BOTH hold: every pick is
+    explained, and today's equity snapshot is in the live store, which proves
+    the run finished and wrote where production reads.
     """
     from config_manager import (load_user_trade_log, load_user_paper,
                                 load_picks, et_today, DEFAULT_TEST_CHAT_ID)
@@ -744,12 +781,32 @@ def check_synthetic_user() -> None:
                   if str(t.get("opened_date", ""))[:10] == iso]
     paper_today = [t.get("ticker") for t in paper.get("positions", [])
                    if str(t.get("bought_date") or t.get("opened_date", ""))[:10] == iso]
-    n = len(real_today) + len(paper_today)
+    if real_today or paper_today:
+        _check("synthetic.opened", True,
+               f"opened {len(real_today)} real + {len(paper_today)} paper today")
+        return
+
+    # Nothing opened. Healthy only if the bot can account for it.
+    try:
+        import sim_portfolio
+        missing = _unexplained_picks(picks, log, paper, uid, iso)
+        snaps = (sim_portfolio.load(uid) or {}).get("snapshots") or []
+        recorded = any(str(s.get("date", ""))[:10] == iso for s in snaps)
+    except Exception as exc:
+        why = f"its reasons could not be read ({exc})"
+    else:
+        if not missing and recorded:
+            _check("synthetic.opened", True,
+                   "opened nothing, correctly — every pick was already owned or "
+                   "declined for a recorded reason, and today's snapshot is stored")
+            return
+        why = " and ".join(filter(None, [
+            f"no recorded reason for {', '.join(missing[:8])}" if missing else "",
+            "" if recorded else "no equity snapshot for today in the live store"]))
     _check(
-        "synthetic.opened", n > 0,
-        f"opened {len(real_today)} real + {len(paper_today)} paper today",
-        fail_detail=("the bot opened NOTHING today despite picks existing — it is "
-                     "the app's main bug detector and it is blind. Check the "
+        "synthetic.opened", False,
+        fail_detail=(f"the bot opened NOTHING today despite picks existing: {why}. "
+                     "It is the app's main bug detector and it is blind. Check the "
                      "synthetic_user run log for swallowed per-ticker errors "
                      "(storage writes, paper cash, price fetches)."),
     )

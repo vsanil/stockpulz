@@ -405,8 +405,14 @@ class TestSyntheticUserCheck:
         def _picks():
             if picks_raises:
                 raise RuntimeError("gist down")
-            return {"_saved_date": picks_date} if picks_date else {}
+            return {"_saved_date": picks_date,
+                    "stocks": {"short_term": [{"ticker": "NVDA"}]}} if picks_date else {}
         monkeypatch.setattr(cm, "load_picks", _picks)
+        # the bot's own records: none, and never fetched over the network
+        import sim_portfolio
+        import synthetic_user
+        monkeypatch.setattr(synthetic_user, "_state", lambda uid: {})
+        monkeypatch.setattr(sim_portfolio, "load", lambda uid: {})
 
         def _log(uid):
             if account_raises:

@@ -3444,6 +3444,21 @@ deps in a gitignored **`.venv`**, run as `.venv\Scripts\python.exe -m pytest tes
   Guard: `TestTheInvariant` (2 new tests verified failing without the fix, one driving the real
   `propose`). **A hand proposal still needs the owner's ruling to leave the card.**
 
+### `synthetic.opened` cried wolf on Christmas: opening nothing can be correct (2026-12-25)
+
+Market closed, so only 4 non-stock picks; the bot's paper book was at its 8-position limit and it
+declined all four, recording why. The canary called it blind and summoned self-heal (paid, no change).
+Any holiday with a full book repeats it.
+- **It now passes on zero buys only when BOTH hold:** every pick is owned or has a reason dated today
+  (`held` / `skipped` in the bot's state), AND today's equity snapshot is in the LIVE store. The
+  snapshot half is what keeps the 2026-10-01 wrong-store run red: its reasons looked fine too.
+- **`held` (paper book full) never excuses a missing REAL stock buy** — that leg has no book limit, so
+  accepting it would hide a broken real-buy path every day the book is full.
+- Swallowed per-ticker errors are only logged, never recorded, so they surface as "no recorded reason
+  for X" and the note names the tickers. Unreadable state FAILS.
+- Guard: `tests/test_synthetic_check_accepts_a_full_book.py` (11 tests, 5 of 5 mutations caught, one
+  test drives the real `phase_open` so the record format cannot drift).
+
 ### 🔴 Nothing deployed for a day: a new sentry-sdk crashed the app at start-up (2026-12-24/25)
 
 Every Render deploy from `2dbbef9` (12-24) ended `update_failed` and Render kept serving `077e6e3`.
