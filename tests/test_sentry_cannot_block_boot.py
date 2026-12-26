@@ -60,3 +60,32 @@ def test_the_boot_check_runs_the_sentry_path_on_renders_python():
     assert "3.14" in job["strategy"]["matrix"]["python"]
     start = [s for s in job["steps"] if s.get("name", "").startswith("Start with")][0]
     assert start["env"].get("SENTRY_DSN"), "without a DSN the Sentry set-up code never runs"
+
+
+def _boot_wf():
+    return yaml.safe_load((ROOT / ".github/workflows/boot_check.yml").read_text(encoding="utf-8"))
+
+
+def test_the_boot_check_runs_daily_and_by_hand():
+    on = _boot_wf()[True]          # PyYAML reads `on:` as True
+    assert "workflow_dispatch" in on
+    assert len(on["schedule"]) == 1
+    minute, hour, dom, mon, dow = on["schedule"][0]["cron"].split()
+    assert (dom, mon, dow) == ("*", "*", "*"), "must run every day"
+
+
+def test_a_failed_scheduled_run_tells_the_owner():
+    steps = _boot_wf()["jobs"]["boot"]["steps"]
+    notify = [s for s in steps if "sendMessage" in s.get("run", "")]
+    assert len(notify) == 1
+    assert "failure()" in notify[0]["if"] and "schedule" in notify[0]["if"]
+    assert "parse_mode" not in notify[0]["run"]
+    assert '[ "$CODE" = "200" ]' in notify[0]["run"], "a failed DM must not pass silently"
+
+
+def test_telegram_secrets_never_reach_the_app_start_step():
+    for step in _boot_wf()["jobs"]["boot"]["steps"]:
+        if "sendMessage" in step.get("run", ""):
+            continue
+        blob = yaml.safe_dump(step)
+        assert "TELEGRAM" not in blob, step.get("name")

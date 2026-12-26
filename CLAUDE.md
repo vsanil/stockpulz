@@ -3468,8 +3468,10 @@ builds succeeded and the new version crashed on import:
   printed into Actions** — this repo is public; that attempt was rightly blocked as a data leak.
 - **The tell for next time:** `/health` stuck on an old commit + the deploy list showing
   `update_failed` = the app crashes on start. Read the deploy's logs before blaming auto-deploy.
-- Still open by choice: nothing is pinned, so another breaking release can do this again. The boot
-  check catches it in a minute when run; it is not scheduled.
+- Nothing is pinned, by choice, so another breaking release can do this again. **`boot_check.yml` now
+  runs DAILY (09:17 UTC, GitHub's scheduler, so often hours late — the hour does not matter here) and
+  DMs the owner on a scheduled failure.** The Telegram secrets live only in that notify step, never in
+  the app's start step. A failure means: the next deploy will fail and Render keeps the old version.
 
 ### 🔎 Bug and speed sweep (2026-12-24) — found by reading the logs of GREEN runs
 

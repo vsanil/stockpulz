@@ -10,6 +10,12 @@ name: Boot check
 
 on:
   workflow_dispatch:
+  # Daily, because nothing in requirements.txt is pinned: any new release of
+  # any package can break start-up overnight, and Render then silently keeps
+  # serving the previous version. GitHub runs scheduled jobs hours late on
+  # this repo; for this check the hour does not matter.
+  schedule:
+    - cron: "17 9 * * *"
 
 jobs:
   boot:
@@ -62,3 +68,19 @@ jobs:
           cat boot.log
           kill "$PID" 2>/dev/null || true
           [ -n "$ok" ] || { echo "::error::the app did not answer /health within 120s on Python ${{ matrix.python }}"; exit 1; }
+
+      # Tell the owner. A scheduled run that fails quietly is the failure this
+      # check exists to prevent. The Telegram secrets live ONLY in this step,
+      # never in the app's start step. No parse_mode: delivery beats formatting.
+      - name: Tell the owner the app no longer starts
+        if: failure() && github.event_name == 'schedule'
+        env:
+          TG_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TG_CHAT: ${{ secrets.TELEGRAM_CHAT_ID }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          MSG="🚨 Boot check FAILED on Python ${{ matrix.python }}: a fresh install of requirements.txt no longer starts the app. The next Render deploy will fail and the old version keeps serving. Usually a new package release - pin it or adapt the code. ${RUN_URL}"
+          CODE=$(curl -s -o tg.json -w '%{http_code}' "https://api.telegram.org/bot${TG_TOKEN}/sendMessage" \
+              --data-urlencode "chat_id=${TG_CHAT}" --data-urlencode "text=${MSG}")
+          echo "telegram HTTP $CODE"
+          [ "$CODE" = "200" ] || { echo "::warning::could not DM the owner (HTTP $CODE)"; exit 1; }
