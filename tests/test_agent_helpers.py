@@ -32,19 +32,7 @@ from agent import (
     detect_run_mode,
     _filter_by_conviction, _picks_are_empty,
     _is_alerted, _mark_alerted,
-    _ALERTED_KEY_PREFIX,
 )
-from cache_layer import reset_cache, get_cache
-
-
-@pytest.fixture(autouse=True)
-def flush_cache():
-    """Ensure a clean in-memory cache for every test."""
-    reset_cache()
-    get_cache().flush()
-    yield
-    get_cache().flush()
-    reset_cache()
 
 
 # ── Holiday detection ─────────────────────────────────────────────────────────
@@ -248,12 +236,6 @@ class TestAlertDedup:
         _mark_alerted("stop:AAPL:user1")
         _mark_alerted("stop:AAPL:user1")
         assert _is_alerted("stop:AAPL:user1")
-
-    def test_cache_key_uses_prefix(self):
-        """Verify the cache entry is stored under alerted:<key>."""
-        from cache_layer import cache_get
-        _mark_alerted("mykey")
-        assert cache_get(f"{_ALERTED_KEY_PREFIX}mykey") is True
 
 
 # ── Late-delivery guard ───────────────────────────────────────────────────────
@@ -910,8 +892,6 @@ class TestStopHitFireOnce:
 
     def test_fires_once_then_quiet_then_rearms(self, monkeypatch):
         import agent as ag
-        from cache_layer import reset_cache
-        reset_cache()
         sent = []
         monkeypatch.setattr(ag, "load_user_trade_log", lambda uid: self._POS)
         monkeypatch.setattr(ag, "send_inline_keyboard",
@@ -931,8 +911,6 @@ class TestStopHitFireOnce:
 
     def test_garbage_price_never_fires_stop_hit(self, monkeypatch):
         import agent as ag
-        from cache_layer import reset_cache
-        reset_cache()
         sent = []
         monkeypatch.setattr(ag, "load_user_trade_log", lambda uid: self._POS)
         monkeypatch.setattr(ag, "send_inline_keyboard",

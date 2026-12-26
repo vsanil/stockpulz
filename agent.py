@@ -30,6 +30,7 @@ Env vars:
 """
 from __future__ import annotations
 
+import hashlib
 import os
 import sys
 import time
@@ -95,7 +96,7 @@ from formatters import (
     format_eod_full_summary, format_week_ahead, build_picks_keyboard, _p,
 )
 from telegram_api import send_message, send_inline_keyboard, broadcast_all, send_photo
-from cache_layer import cache_get, cache_set, cache_delete
+import alert_dedup
 from datefmt import strftime_portable
 
 ET        = pytz.timezone("America/New_York")
@@ -1244,7 +1245,8 @@ def _fanout(msg_for, recipients=None, tag: str = "broadcast") -> int:
     `msg_for(uid)` returns:
         None / ""  → skip this user (paused, quiet hours, nothing to say)
         str        → message text
-        dict       → {"text": …, "keyboard": …} for an inline keyboard
+        dict       → {"text": …, "keyboard": …} for an inline keyboard, plus an
+                     optional "dedup_keys" list to release if the send fails
         list       → several of the above, for a user who gets N messages
 
     🔴 Returns the number of USERS reached, never the number of messages sent.
@@ -1260,6 +1262,7 @@ def _fanout(msg_for, recipients=None, tag: str = "broadcast") -> int:
     is why every converted loop keeps its own error line.
     """
     outbox: list[dict] = []
+    dedup_keys: dict[str, list[str]] = {}    # uid → keys to give back if the send fails
     for uid in (_all_recipients() if recipients is None else recipients):
         try:
             m = msg_for(uid)
@@ -1268,8 +1271,11 @@ def _fanout(msg_for, recipients=None, tag: str = "broadcast") -> int:
             for one in (m if isinstance(m, list) else [m]):
                 if not one:
                     continue
-                outbox.append({"chat_id": uid, "text": one} if isinstance(one, str)
-                              else {"chat_id": uid, **one})
+                if isinstance(one, str):
+                    one = {"text": one}
+                dedup_keys.setdefault(uid, []).extend(one.get("dedup_keys") or [])
+                outbox.append({"chat_id": uid,
+                               **{k: v for k, v in one.items() if k != "dedup_keys"}})
         except Exception as exc:
             print(f"[agent] {tag}: build failed for {uid} (non-critical): {exc}")
     if not outbox:
@@ -1278,6 +1284,8 @@ def _fanout(msg_for, recipients=None, tag: str = "broadcast") -> int:
     failed = [c for c, ok in results.items() if not ok]
     if failed:
         print(f"[agent] {tag}: {len(failed)} user(s) had a failed send: {failed[:5]}")
+        for uid in failed:
+            _release_if_unsent(False, dedup_keys.get(uid), tag)
     return sum(1 for ok in results.values() if ok)
 
 
@@ -1555,9 +1563,8 @@ def _check_picks_stop_loss(current_prices: dict, picks: dict, uid: str) -> None:
     from the pick directly. Only alerts for stock/ETF/commodity picks — crypto
     is volatile enough that a separate threshold is impractical.
 
-    Deduplication: persisted via cache_layer (Redis/Upstash when available,
-    in-memory otherwise) so a user sees at most one alert per ticker per day
-    even across bot restarts.
+    Deduplication: stored between runs (alert_dedup.py), so a user sees at most
+    one alert per ticker per day.
     """
     today_str = et_today().isoformat()
     cfg = get_user_config(uid)
@@ -1603,52 +1610,73 @@ def _check_picks_stop_loss(current_prices: dict, picks: dict, uid: str) -> None:
             continue
 
         if current < stop_price:
-            _mark_alerted(alert_key)
+            # close_check and price_alerts both start at 15:30 and both get here,
+            # so the check above is not enough: only the run that wins the key sends.
+            if _mark_alerted(alert_key) is False:
+                continue
             drop_pct = round((stop_price - current) / stop_price * 100, 1)
             try:
-                send_message(
+                sent = send_message(
                     f"🔴 <b>Stop Alert — {ticker}</b>\n"
                     f"Current price <code>${current:,.2f}</code> has breached today's "
                     f"suggested stop of <code>${stop_price:,.2f}</code> (↓{drop_pct}%).\n"
                     f"<i>Review your position — stop levels exist to protect capital.</i>",
                     chat_id=uid,
                 )
+                _release_if_unsent(sent, [alert_key], "picks_stop")
                 print(f"[agent] Stop alert fired: {ticker} @ ${current:.2f} < stop ${stop_price:.2f} for {uid}")
             except Exception as exc:
                 print(f"[agent] Stop alert send failed for {uid}/{ticker} (non-critical): {exc}")
 
 
-# ── Persistent stop-alert deduplication ──────────────────────────────────────
-# Each key gets its own cache entry so per-key TTLs are independent.
-# Old approach stored all keys in a single list — any _mark_alerted(ttl=72h)
-# call silently extended the TTL for every other key in that list.
+# ── Alert deduplication, shared between runs ─────────────────────────────────
+# Storage, and what happens when the store is down, live in alert_dedup.py.
+# Each key has its own expiry, so one long cooldown never extends another key.
 
-_ALERTED_KEY_PREFIX = "alerted:"
 _ALERTED_STOPS_TTL  = 28 * 3600  # 28 hours default
+_WEEKLY_TTL_HOURS   = 8 * 24     # keys that carry a week number: outlive the week
+
+# Keys recorded by this process, in order. Lets a message built from several
+# checks give back exactly the keys it used if the send fails.
+_marked_keys: list[str] = []
 
 
 def _is_alerted(key: str) -> bool:
-    """Return True if we have already fired an alert for this key today."""
-    return cache_get(f"{_ALERTED_KEY_PREFIX}{key}") is not None
+    """True if this alert already went out, in this run or an earlier one."""
+    return alert_dedup.seen(key)
 
 
-def _mark_alerted(key: str, ttl_hours: int | None = None) -> None:
-    """Persist alert dedup key so restarts don't resend the same alert.
+def _mark_alerted(key: str, ttl_hours: int | None = None) -> bool:
+    """Record the alert so later runs skip it. Default window is 28 hours.
 
-    ttl_hours overrides the default 28-hour window — use for longer cooldowns
-    (e.g. stop-coverage nudge uses 72 h so it doesn't fire every day).
-    Each key has an independent TTL — setting a 72-hour TTL for one key
-    no longer affects the expiry of other alerted keys.
+    Returns False only when another run recorded the key first.
     """
     ttl = (ttl_hours * 3600) if ttl_hours else _ALERTED_STOPS_TTL
-    cache_set(f"{_ALERTED_KEY_PREFIX}{key}", True, ttl_seconds=ttl)
+    won = alert_dedup.claim(key, ttl)
+    if won:
+        _marked_keys.append(key)
+    return won
 
 
 def _clear_alerted(key: str) -> None:
     """Re-arm a dedup key so its alert can fire again on a fresh event — e.g. a
     stopped-out position that recovers back above its stop, so the next breach
     alerts instead of staying suppressed by the fire-once flag."""
-    cache_delete(f"{_ALERTED_KEY_PREFIX}{key}")
+    alert_dedup.release(key)
+
+
+def _release_if_unsent(sent, keys, tag: str) -> None:
+    """Give keys back when Telegram did not take the message.
+
+    The key is recorded BEFORE the send. Now that it outlives the process, a
+    failed send would otherwise silence the alert for its whole cooldown — 30
+    days for a stop hit. Only an explicit False counts as a failure.
+    """
+    if sent is not False or not keys:
+        return
+    print(f"[agent] {tag}: send failed — {len(keys)} alert key(s) released for the next run.")
+    for key in keys:
+        _clear_alerted(key)
 
 
 # ── Close check (3:30 PM — silent unless a trade closed) ─────────────────────
@@ -1764,6 +1792,7 @@ def run_eod_summary():
 
             # ── Informational insights: health + cash + correlation + stop coverage
             # Appended to the EOD message so it's one send instead of two.
+            _first_key = len(_marked_keys)
             if not _is_quiet_hours(uid):
                 eod_insights: list[str] = []
 
@@ -1839,7 +1868,7 @@ def run_eod_summary():
             if DRY_RUN:
                 print(f"\nDRY RUN — EOD Summary + Insights for {uid}:\n{msg}")
                 return None
-            return {"text": msg, "keyboard": [
+            return {"text": msg, "dedup_keys": _marked_keys[_first_key:], "keyboard": [
                 [
                     _miniapp_btn("📊 Portfolio",     "portfolio",   "POSITIONS"),
                     _miniapp_btn("📈 Today's Picks", "picks",       "TODAY"),
@@ -2319,6 +2348,7 @@ def run_midday_check():
 
             # Informational nudges — collect and send as one digest
             insight_blocks: list[str] = []
+            _first_key = len(_marked_keys)
             try:
                 health_blocks = _check_portfolio_health(uid, current_prices)
                 insight_blocks.extend(health_blocks or [])
@@ -2352,9 +2382,11 @@ def run_midday_check():
                 body    = divider.join(insight_blocks)
                 header  = f"📋 <b>Portfolio Insights</b>\n\n" if len(insight_blocks) > 1 else ""
                 try:
-                    send_message(f"{header}{body}", chat_id=uid)
+                    _sent = send_message(f"{header}{body}", chat_id=uid)
                 except Exception as _send_exc:
+                    _sent = False
                     print(f"[agent] insight digest send failed for {uid}: {_send_exc}")
+                _release_if_unsent(_sent, _marked_keys[_first_key:], "midday_insights")
 
     except Exception as e:
         print(f"[agent] run_midday_check error: {e}")
@@ -2600,13 +2632,17 @@ def run_news_check():
             if _is_quiet_hours(uid):
                 continue
             story_blocks: list[str] = []
+            _first_key = len(_marked_keys)
             for sym in sorted(tickers):
                 stories = ticker_news.get(sym)
                 if not stories:
                     continue
                 # Take at most 2 stories per ticker to avoid wall-of-text
                 for title, publisher, link, published_ts in stories[:2]:
-                    dedup_key = f"news_{sym}_{hash(title) % 100000}_{et_today()}"
+                    # Not hash(): Python salts it per process, so the 13:00 run
+                    # could never recognise an 08:30 story.
+                    _title_id = hashlib.sha1(title.encode("utf-8")).hexdigest()[:12]
+                    dedup_key = f"news_{sym}_{_title_id}_{et_today()}"
                     if _is_alerted(dedup_key):
                         continue
                     _mark_alerted(dedup_key)
@@ -2630,7 +2666,8 @@ def run_news_check():
             if story_blocks:
                 header = f"📰 <b>Position News ({len(story_blocks)} stor{'y' if len(story_blocks)==1 else 'ies'})</b>\n\n"
                 body   = "\n\n──────────────\n\n".join(story_blocks)
-                send_message(header + body, chat_id=uid)
+                _release_if_unsent(send_message(header + body, chat_id=uid),
+                                   _marked_keys[_first_key:], "news_check")
         except Exception as exc:
             print(f"[agent] news_check: send failed for {uid} (non-critical): {exc}")
 
@@ -2718,7 +2755,7 @@ def run_pre_earnings_guidance():
                         f"• <b>Trim before</b> — sell half now to lock in some gains, let the rest ride\n\n"
                         f"There's no universally right answer.{stop_str}"
                     )
-                    out.append({"text": msg, "keyboard": [
+                    out.append({"text": msg, "dedup_keys": [dedup_key], "keyboard": [
                         [_miniapp_btn("📊 View Portfolio", "portfolio", "POSITIONS")]]})
                 except Exception as exc:
                     print(f"[agent] pre_earnings: data fetch failed for {sym}: {exc}")
@@ -3003,7 +3040,7 @@ def _check_cash_position(uid: str, user_settings: dict, open_positions: list, cu
     dedup_key = f"cash_warning_{uid}_{week_num}"
     if _is_alerted(dedup_key):
         return
-    _mark_alerted(dedup_key)
+    _mark_alerted(dedup_key, ttl_hours=_WEEKLY_TTL_HOURS)
 
     return (
         f"💰 <b>Allocation check:</b> You're {invested_pct:.0f}% invested "
@@ -3070,7 +3107,7 @@ def _check_portfolio_correlation(uid: str, open_positions: list) -> str | None:
     if not high_corr_pairs:
         return
 
-    _mark_alerted(dedup_key)
+    _mark_alerted(dedup_key, ttl_hours=_WEEKLY_TTL_HOURS)
 
     # Build pairs text
     pairs_lines = []
@@ -3455,7 +3492,7 @@ def _check_portfolio_drawdown(uid: str, current_prices: dict) -> None:
         total_loss = total_curr_value - total_prev_value
         breakdown  = "\n".join(position_lines) if position_lines else "  <i>No per-position detail available</i>"
 
-        send_inline_keyboard(
+        sent = send_inline_keyboard(
             f"🚨 <b>Portfolio Drawdown Alert</b>\n\n"
             f"Your open positions are down <b>{drawdown_pct:.1f}%</b> today "
             f"(${abs(total_loss):,.0f} on the day).\n\n"
@@ -3464,6 +3501,7 @@ def _check_portfolio_drawdown(uid: str, current_prices: dict) -> None:
             [[_miniapp_btn("📊 View Portfolio", "portfolio", "POSITIONS")]],
             chat_id=uid,
         )
+        _release_if_unsent(sent, [dedup_key], "drawdown")
 
     except Exception as exc:
         print(f"[agent] drawdown check failed for {uid} (non-critical): {exc}")
@@ -3818,7 +3856,7 @@ def _check_hold_or_fold(uid: str, current_prices: dict) -> None:
         if curr_f <= stop_f:
             if not _is_alerted(stophit_key):
                 _mark_alerted(stophit_key, ttl_hours=720)   # ~30d fire-once window
-                send_inline_keyboard(
+                sent = send_inline_keyboard(
                     f"🔴 <b>STOP HIT — {ticker}</b>\n"
                     f"Now <code>${_p(curr_f)}</code>, below your "
                     f"<code>${_p(stop_f)}</code> stop  ·  <b>{pct_from_entry:.1f}%</b> from entry.\n\n"
@@ -3828,6 +3866,7 @@ def _check_hold_or_fold(uid: str, current_prices: dict) -> None:
                     [[_miniapp_btn("📊 View Portfolio", "portfolio", "POSITIONS")]],
                     chat_id=uid,
                 )
+                _release_if_unsent(sent, [stophit_key], "stop_hit")
             continue   # past-stop: don't ALSO send the softer hold/fold nudge
 
         # Above the stop → re-arm, so if it breaches again later it alerts afresh.
@@ -3855,7 +3894,7 @@ def _check_hold_or_fold(uid: str, current_prices: dict) -> None:
                     risk_str = f"  Your risk to stop: <b>~${risk_usd:,.0f}</b>."
             except Exception:
                 pass
-            send_inline_keyboard(
+            sent = send_inline_keyboard(
                 f"🤔 <b>Hold or fold? — {ticker}</b>\n"
                 f"Down <b>{pct_from_entry:.1f}%</b> from entry · stop "
                 f"<code>${_p(stop_f)}</code> ({pct_to_stop:.1f}% away).{risk_str}\n\n"
@@ -3865,6 +3904,7 @@ def _check_hold_or_fold(uid: str, current_prices: dict) -> None:
                 [[_miniapp_btn("📊 View Portfolio", "portfolio", "POSITIONS")]],
                 chat_id=uid,
             )
+            _release_if_unsent(sent, [key], "hold_or_fold")
 
 
 # ── RSI helper (cached, shared across all per-user nudge calls in one run) ────
@@ -3979,7 +4019,7 @@ def _check_take_profit_nudge(uid: str, current_prices: dict) -> None:
 
         rsi_line = f"\n{rsi_str}" if rsi_str else ""
 
-        send_inline_keyboard(
+        sent = send_inline_keyboard(
             f"🎯 <b>{ticker} near target</b> — {progress_pct}% of the way there\n"
             f"Up <b>{pct_gain:.1f}%</b> · target <code>${_p(target_f)}</code> "
             f"({pct_to_tgt:.1f}% away).{gain_str}{rsi_line}\n\n"
@@ -3988,6 +4028,7 @@ def _check_take_profit_nudge(uid: str, current_prices: dict) -> None:
             [[_miniapp_btn("📊 View Portfolio", "portfolio", "POSITIONS")]],
             chat_id=uid,
         )
+        _release_if_unsent(sent, [key], "take_profit")
 
 
 # ── Macro events helper ──────────────────────────────────────────────────────
@@ -4475,9 +4516,10 @@ def run_price_alerts(now_et: datetime | None = None):
                 gap_pct = (float(target) - float(current)) / float(current) * 100
                 if 0 < gap_pct <= 5:
                     alert_key = f"target_approach_{uid}_{ticker}_{et_today().isoformat()}"
-                    if not cache_get(alert_key):
-                        cache_set(alert_key, "1", ttl_seconds=86400)
+                    if not _is_alerted(alert_key):
+                        _mark_alerted(alert_key)
                         out.append({
+                            "dedup_keys": [alert_key],
                             "text": (
                                 f"⚡ <b>{ticker}</b> is <b>{gap_pct:.1f}%</b> from your target <code>${float(target):.2f}</code>\n"
                                 f"Current: <code>${float(current):.2f}</code>  ·  Consider taking partial profit."
@@ -4519,12 +4561,13 @@ def run_price_alerts(now_et: datetime | None = None):
                         # instead of once-flat-per-day (which silenced a ticker that
                         # kept running well past its first small alert).
                         key = f"watch_move_{uid}_{t}_{et_today().isoformat()}_{_move_band(pct_chg)}"
-                        if cache_get(key):
+                        if _is_alerted(key):
                             continue
-                        cache_set(key, "1", ttl_seconds=86400)
+                        _mark_alerted(key)
                         emoji = "🚀" if pct_chg > 0 else "🔻"
                         sign  = "+" if pct_chg > 0 else ""
                         out.append({
+                            "dedup_keys": [key],
                             "text": (
                                 f"{emoji} <b>{t}</b> is moving <b>{sign}{pct_chg:.1f}%</b> today\n"
                                 f"Price: <code>${_p(curr)}</code>  (was <code>${_p(prev)}</code>)"

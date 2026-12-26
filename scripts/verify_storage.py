@@ -323,7 +323,36 @@ def alert_roundtrip() -> int:
     return 0 if ok else 1
 
 
+def dedup_check(phase: str) -> int:
+    """Prove an alert key survives from one PROCESS to the next on this surface.
+
+    Run as two commands: `--dedup claim`, then `--dedup check`. A disposable key
+    is used and nothing is sent to anyone.
+    """
+    import alert_dedup
+    key = "verify_storage_probe"
+    if phase == "claim":
+        alert_dedup.release(key)
+        ok = alert_dedup.claim(key, 600) and alert_dedup._backend is not None
+        print(f"  claimed in this process, stored: {'✅' if ok else '🔴 NO'}")
+        return 0 if ok else 1
+    seen = alert_dedup.seen(key)
+    print(f"  a second process sees the key : {'✅' if seen else '🔴 NO — alerts will repeat'}")
+    # Forget it locally only, as a run that loaded its keys a moment too early.
+    alert_dedup._live.pop(key, None)
+    lost = alert_dedup.claim(key, 600) is False
+    print(f"  a racing second claim is refused: {'✅' if lost else '🔴 NO'}")
+    alert_dedup.release(key)
+    alert_dedup.reset()
+    gone = not alert_dedup.seen(key)
+    print(f"  released key can fire again   : {'✅' if gone else '🔴 NO'}")
+    return 0 if (seen and lost and gone) else 1
+
+
 if __name__ == "__main__":
+    if "--dedup" in sys.argv:
+        _load_dotenv()
+        sys.exit(dedup_check(sys.argv[sys.argv.index("--dedup") + 1]))
     if "--alert-roundtrip" in sys.argv:
         _load_dotenv()
         sys.exit(alert_roundtrip())

@@ -605,6 +605,31 @@ Rules:
 - **What actually needs entry_price**: every %-based alert/nudge (hold-fold, take-profit, EOD % P&L) needs only per-share entry price. Shares ONLY affects dollar figures ($ P&L, "$X at risk"). So the date-lookup's real job is recovering entry price for someone who knows only a total — it is load-bearing, not optional.
 - `cmd_market.py /size` and `formatters.py` build_picks_keyboard already use fractional crypto sizing (`round(budget/price, 6)`) — never `max(1, int(...))` which fabricates whole coins.
 
+## Alert de-duplication: keys live in Supabase, never in process memory (2026-12-26)
+
+**Every scheduled run is a new process, so anything kept in memory is forgotten.** The
+"already alerted" keys used to live in `cache_layer`, which is memory unless Upstash is
+configured, and no workflow passed the Upstash secrets. So no cooldown outlived its run:
+`price_alerts` sent **140 messages on 12-21 and 142 on 12-22**, up to 13 per half-hour run,
+for alerts documented as once per day. Every dedup test passed, because each one stayed
+inside a single process.
+
+- **`alert_dedup.py` is the store.** One `user_records` row per key; the claim is an atomic
+  insert, so two runs starting together cannot both win. Go through `_is_alerted` /
+  `_mark_alerted`; do not use `cache_get` / `cache_set` for this.
+- **If the store is down, the alert is SENT** and the run prints a `::error` line. A missed
+  stop costs money, a repeat does not.
+- **A key is recorded before the send, so a failed send must give it back**
+  (`_release_if_unsent`, or `"dedup_keys"` on a `_fanout` message). Otherwise one Telegram
+  failure silences a stop hit for 30 days.
+- **Never build a key with `hash()`**: Python salts it per process.
+- **dry_run, mock_data and owner_only runs keep keys in memory**, because some keys are shared
+  by all users and a test run would silence the real alert.
+- **Not Upstash on purpose**: its free plan is one database, PiQValet depends on it, and
+  `RedisBackend.flush()` calls `flushdb`, which would wipe it.
+- Check the real store without messaging anyone: `gh workflow run verify_storage.yml`, step
+  "Alert de-duplication survives between processes".
+
 ## Development rules
 
 ### Scope — always apply changes everywhere
@@ -1063,7 +1088,7 @@ Rules:
   four fan-out tags AND that the docstring mentions the three non-obvious ones, so the next
   reader — or a self-heal agent told to "simplify" — cannot make the same deletion.
   ❌ **The second `news_check` (13:00 ET) is NOT redundant.** Stories dedupe on
-  `f"news_{sym}_{hash(title)}_{et_today()}"` gated by `_is_alerted`, so the afternoon run
+  symbol + title + day, gated by `_is_alerted`, so the afternoon run
   **cannot** resend a morning story — it only delivers news that did not exist at 08:30.
   Removing it drops real alerts. Pinned by `test_the_dedup_key_is_scoped_to_the_day_not_the_run`.
   🔎 **`prescreener`'s three triggers — MEASURED 2026-09-06, and the answer is the OPPOSITE of

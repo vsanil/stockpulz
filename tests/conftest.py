@@ -145,6 +145,16 @@ def _gist_store(monkeypatch):
     yield _store
 
 
+# ── Alert dedup state ─────────────────────────────────────────────────────────
+@pytest.fixture(autouse=True)
+def _fresh_alert_dedup():
+    """Each test starts like a new scheduled run: nothing remembered in-process."""
+    import alert_dedup
+    alert_dedup.reset()
+    yield
+    alert_dedup.reset()
+
+
 # ── Price API patches ─────────────────────────────────────────────────────────
 @pytest.fixture(autouse=True)
 def _mock_prices(monkeypatch):

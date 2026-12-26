@@ -464,6 +464,31 @@ class SupabaseBackend(StorageBackend):
             return out
         return self._read_with_retry(f"read_all_users({filename})", _do)
 
+    # ── Expiring keys (alert_dedup.py) ────────────────────────────────────────
+    # One row per key, content {"exp": "2026-12-26T15:00:00Z"}. The stamp is
+    # fixed-width UTC, so comparing it as text compares it as time.
+    _KEY_PAGE = 1000    # the API returns at most 1000 rows per request
+
+    def read_live_keys(self, filename: str, now_stamp: str) -> dict:
+        """{key: expiry} for every key that has not expired. RAISES on failure."""
+        out: dict = {}
+        while True:
+            start = len(out)
+
+            def _do():
+                return (self._client.table("user_records")
+                        .select("chat_id,content").eq("filename", filename)
+                        .gt("content->>exp", now_stamp).order("chat_id")
+                        .range(start, start + self._KEY_PAGE - 1).execute()).data or []
+            rows = self._read_with_retry(f"read_live_keys({filename})", _do)
+            out.update({r["chat_id"]: r["content"]["exp"] for r in rows})
+            if len(rows) < self._KEY_PAGE or len(out) == start:
+                return out
+
+    def delete_expired_keys(self, filename: str, now_stamp: str) -> None:
+        self._client.table("user_records").delete() \
+            .eq("filename", filename).lte("content->>exp", now_stamp).execute()
+
 
 # ── Factory ───────────────────────────────────────────────────────────────────
 

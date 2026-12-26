@@ -72,6 +72,16 @@ jobs:
           SUPABASE_URL:   ${{ secrets.SUPABASE_URL }}
           SUPABASE_KEY:   ${{ secrets.SUPABASE_KEY }}
         run: python scripts/verify_storage.py --alert-roundtrip
+      - name: Alert de-duplication survives between processes
+        if: always()
+        env:
+          SUPABASE_URL:   ${{ secrets.SUPABASE_URL }}
+          SUPABASE_KEY:   ${{ secrets.SUPABASE_KEY }}
+          GIST_ID:        ${{ secrets.GIST_ID }}
+          GH_GIST_TOKEN:  ${{ secrets.GH_GIST_TOKEN }}
+        run: |
+          python scripts/verify_storage.py --dedup claim
+          python scripts/verify_storage.py --dedup check
       - name: Reconcile Gist -> Supabase (${{ inputs.mode }})
         if: inputs.mode != 'compare-only'
         env:

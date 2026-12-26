@@ -143,8 +143,8 @@ def job(monkeypatch):
                                    {x["chat_id"]: True for x in p})[1])
     monkeypatch.setattr(agent, "_miniapp_btn", lambda *a, **k: {})
     monkeypatch.setattr(agent, "_miniapp_url_btn", lambda *a, **k: {})
-    monkeypatch.setattr(agent, "cache_get", lambda *a, **k: None)
-    monkeypatch.setattr(agent, "cache_set", lambda *a, **k: None)
+    monkeypatch.setattr(agent, "_is_alerted", lambda *a, **k: False)
+    monkeypatch.setattr(agent, "_mark_alerted", lambda *a, **k: None)
 
     def _alerts(*a, **k):
         box["filter"] = k.get("ticker_filter")
