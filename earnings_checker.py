@@ -6,11 +6,20 @@ Returns a dict so the screener and analyzer can flag high-risk picks.
 """
 
 import os
+import time
 import requests
 from datetime import date, timedelta
 from datefmt import strftime_portable
 
 FINNHUB_BASE = "https://finnhub.io/api/v1"
+
+# A read timeout/dropped connection is worth one retry before giving up for
+# the day — same transient/permanent split as ai_analyzer._call_claude_with_retry.
+_RETRY_SLEEPS = (1.0, 2.0)
+
+
+def _is_transient(exc: Exception) -> bool:
+    return isinstance(exc, (requests.exceptions.Timeout, requests.exceptions.ConnectionError))
 
 
 def get_upcoming_earnings(tickers: list[str], days_ahead: int = 5) -> dict[str, str]:
@@ -29,21 +38,30 @@ def get_upcoming_earnings(tickers: list[str], days_ahead: int = 5) -> dict[str, 
     today    = date.today()
     end_date = today + timedelta(days=days_ahead)
 
-    try:
-        resp = requests.get(
-            f"{FINNHUB_BASE}/calendar/earnings",
-            params={
-                "from":  today.isoformat(),
-                "to":    end_date.isoformat(),
-                "token": api_key,
-            },
-            timeout=10,
-        )
-        resp.raise_for_status()
-        events = resp.json().get("earningsCalendar", [])
-    except Exception as exc:
-        print(f"[earnings_checker] Finnhub call failed ({exc}). Skipping earnings check.")
-        return {}
+    attempts = len(_RETRY_SLEEPS) + 1
+    events = None
+    for i in range(attempts):
+        try:
+            resp = requests.get(
+                f"{FINNHUB_BASE}/calendar/earnings",
+                params={
+                    "from":  today.isoformat(),
+                    "to":    end_date.isoformat(),
+                    "token": api_key,
+                },
+                timeout=10,
+            )
+            resp.raise_for_status()
+            events = resp.json().get("earningsCalendar", [])
+            break
+        except Exception as exc:
+            if i == attempts - 1 or not _is_transient(exc):
+                print(f"[earnings_checker] Finnhub call failed ({exc}). Skipping earnings check.")
+                return {}
+            nap = _RETRY_SLEEPS[i]
+            print(f"[earnings_checker] Finnhub {type(exc).__name__} on attempt "
+                  f"{i + 1}/{attempts} — transient, retrying in {nap:.0f}s")
+            time.sleep(nap)
 
     ticker_set = set(tickers)
     result: dict[str, str] = {}
